@@ -1,0 +1,126 @@
+{
+  "name": "agentloophub-mini",
+  "version": "0.1.0",
+  "description": "Low-budget foundation scaffold for AgentLoopHub Mini.",
+  "author": "AgentLoopHub Mini Maintainers",
+  "main": "electron/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "package": "set npm_config_user_agent=npm/11.9.0 node/v24.14.1 win32 x64&& electron-forge package",
+    "make": "set npm_config_user_agent=npm/11.9.0 node/v24.14.1 win32 x64&& electron-forge make",
+    "mock:builder": "node scripts/mock_builder.js",
+    "mock:auditor": "node scripts/mock_auditor.js",
+    "smoke": "node scripts/smoke_check.js",
+    "deps:matrix": "node scripts/dependency_matrix.js",
+    "release:check": "node scripts/release_readiness_check.js",
+    "blocked:smoke": "node scripts/blocked_dialog_smoke.js",
+    "layout:smoke": "node scripts/layout_smoke_check.js",
+    "mock:internal:smoke": "node scripts/internal_mock_runner_smoke.js",
+    "layout:popup:smoke": "node scripts/popup_layout_smoke_check.js",
+    "ui:smoke": "node scripts/control_panel_ui_smoke.js",
+    "provider:registry:smoke": "node scripts/provider_registry_smoke.js",
+    "provider:gate:dry-run:smoke": "node scripts/provider_gate_dry_run_smoke.js",
+    "session:lifecycle:smoke": "node scripts/session_lifecycle_smoke.js",
+    "fresh-context:guard:smoke": "node scripts/fresh_context_guard_smoke.js",
+    "input-contract:smoke": "node scripts/input_contract_smoke.js",
+    "real-cli:adapter:contract:smoke": "node scripts/real_cli_adapter_contract_smoke.js",
+    "real-cli:manual-arm:smoke": "node scripts/real_cli_manual_arm_smoke.js",
+    "real-cli:preflight:dry-run:smoke": "node scripts/real_cli_preflight_dry_run_smoke.js",
+    "manual-approval:protocol:smoke": "node scripts/manual_approval_protocol_smoke.js",
+    "arm-ceremony:dry-run:smoke": "node scripts/arm_ceremony_dry_run_smoke.js",
+    "pre-arm:final-gate:smoke": "node scripts/pre_arm_final_gate_smoke.js",
+    "revocable-approval:control:smoke": "node scripts/revocable_approval_control_smoke.js",
+    "pre-arm:readiness:smoke": "node scripts/pre_arm_readiness_smoke.js",
+    "real-cli:approval-packet:smoke": "node scripts/real_cli_approval_packet_smoke.js",
+    "real-cli:rollback-kill-switch:smoke": "node scripts/real_cli_rollback_kill_switch_smoke.js",
+    "real-cli:w030-draft-prompt:smoke": "node scripts/real_cli_w030_draft_prompt_smoke.js",
+    "w030:frozen-approval:snapshot:smoke": "node scripts/w030_frozen_approval_snapshot_smoke.js",
+    "w031:final-pre-one-shot-seal:smoke": "node scripts/w031_final_pre_one_shot_seal_smoke.js",
+    "w032:final-go-no-go:smoke": "node scripts/w032_final_go_no_go_smoke.js",
+    "real-cli:one-shot:approval:smoke": "node scripts/real_cli_one_shot_approval_smoke.js",
+    "real-cli:one-shot:preflight:smoke": "node scripts/real_cli_one_shot_preflight_smoke.js",
+    "real-cli:one-shot:execution:smoke": "node scripts/real_cli_one_shot_execution_smoke.js",
+    "real-cli:one-shot:opencode:builder": "node scripts/real_cli_one_shot_opencode_builder.js",
+    "w034:evidence:integrity:smoke": "node scripts/w034_evidence_integrity_smoke.js",
+    "w034:consumed-approval:guard:smoke": "node scripts/w034_consumed_approval_guard_smoke.js",
+    "w034:provider-status:smoke": "node scripts/w034_provider_status_smoke.js",
+    "w035:packet-compliance:smoke": "node scripts/w035_packet_compliance_smoke.js",
+    "w035:artifact-verification:smoke": "node scripts/w035_artifact_verification_smoke.js",
+    "w035:provider-freeze:smoke": "node scripts/w035_provider_freeze_smoke.js",
+    "w036:fresh-approval:smoke": "node scripts/w036_fresh_approval_smoke.js",
+    "w036:real-cli:one-shot:retry": "node scripts/w036_real_cli_one_shot_retry.js",
+    "w037:evidence-freeze:smoke": "node scripts/w037_evidence_freeze_smoke.js",
+    "w037:install-readiness-gate:smoke": "node scripts/w037_install_readiness_gate_smoke.js",
+    "w038:provider-resolver:smoke": "node scripts/w038_provider_resolver_smoke.js",
+    "w038:launch-strategy:smoke": "node scripts/w038_launch_strategy_smoke.js",
+    "w040:fresh-approval:smoke": "node scripts/w040_fresh_approval_smoke.js",
+    "w040:real-cli:one-shot:resolved": "node scripts/w040_real_cli_one_shot_resolved_adapter.js",
+    "w041:cmd-shim-construction:smoke": "node scripts/w041_cmd_shim_construction_smoke.js",
+    "w041:fake-cmd-shim:smoke": "node scripts/w041_fake_cmd_shim_smoke.js",
+    "w041:w040-evidence:verifier": "node scripts/w041_w040_evidence_verifier.js",
+    "w042:real-cli:one-shot:exec": "node scripts/w042_real_cli_one_shot_exec_adapter.js",
+    "w043:interactive-session:smoke": "node scripts/w043_interactive_session_bridge_smoke.js",
+    "w043:prompt-contract:smoke": "node scripts/w043_prompt_contract_smoke.js",
+    "w043:w042-evidence:verifier": "node scripts/w043_w042_evidence_verifier.js",
+    "w044:one-round-prompt": "node scripts/w044_one_round_prompt.js",
+    "w045:opencode-run": "node scripts/w045_opencode_run.js",
+    "w082:cleanup": "node scripts/maintenance/cleanup_agentloophub_artifacts.js --targetDir \"C:\\MINICS\\AGLH_FIX22_REAL_AUTO\" --dry-run",
+    "test:w082:no-prompt-boxes": "node scripts/e2e/w082_assert_no_runtime_prompt_boxes.js --projectDir \"C:\\AgentLoopHub Mini\"",
+    "test:w082:cleanup-regression": "node scripts/e2e/w082_cleanup_regression_test.js --targetDir \"C:\\MINICS\\AGLH_FIX22_REAL_AUTO\" --keep-latest-runs 3",
+    "test:w082:five-round": "node scripts/e2e/w082_real_3slot_five_round_test.js --targetDir \"C:\\MINICS\\AGLH_FIX22_REAL_AUTO\" --rounds 5 --mode supervisor_agent_mode --epoch-every-rounds 2 --ttl-minutes 30 --providers \"supervisor=opencode,worker=opencode,reviewer=claude\"",
+    "test:w082:all": "npm run test:w082:no-prompt-boxes && npm run test:w082:cleanup-regression && npm run test:w082:five-round",
+    "test:w084:auto-approval": "node scripts/smoke/w084_middle_layer_auto_approval_smoke.js",
+    "test:w085:final-evidence": "node scripts/smoke/w085_final_evidence_convergence_smoke.js",
+    "test:w086:planner-flow": "node scripts/smoke/w086_planner_flow_semantics_smoke.js",
+    "test:w086:ui-progress": "node scripts/smoke/w086_ui_layout_progress_smoke.js",
+    "test:w086:all": "npm run test:w086:planner-flow && npm run test:w086:ui-progress",
+    "test:w088:provider-gate": "node scripts/smoke/w088_provider_gate_loopstart_smoke.js",
+    "test:w088:pty-auto-approval": "node scripts/smoke/w088_pty_auto_approval_prompt_block_smoke.js",
+    "test:w088:run-targetdir-isolation": "node scripts/smoke/w088_run_targetdir_isolation_smoke.js",
+    "test:w088:evidence-exitcode-success": "node scripts/smoke/w088_evidence_exitcode_success_smoke.js",
+    "test:w088:supervisor-timer": "node scripts/smoke/w088_supervisor_timer_smoke.js",
+    "test:w088:all": "npm run test:w088:provider-gate && npm run test:w088:pty-auto-approval && npm run test:w088:run-targetdir-isolation && npm run test:w088:evidence-exitcode-success && npm run test:w088:supervisor-timer"
+  },
+  "dependencies": {
+    "node-pty": "^1.0.0",
+    "xterm": "^5.3.0"
+  },
+  "devDependencies": {
+    "@electron-forge/cli": "^7.4.0",
+    "@electron-forge/maker-squirrel": "^7.4.0",
+    "@electron-forge/maker-zip": "^7.4.0",
+    "electron": "^42.1.0"
+  },
+  "config": {
+    "forge": {
+      "packagerConfig": {
+        "name": "AgentLoopHub Mini",
+        "asar": {
+          "unpack": "**/node_modules/node-pty/**"
+        }
+      },
+      "rebuildConfig": {
+        "ignoreModules": [
+          "node-pty"
+        ]
+      },
+      "makers": [
+        {
+          "name": "@electron-forge/maker-squirrel",
+          "config": {
+            "name": "agentloophub_mini"
+          }
+        },
+        {
+          "name": "@electron-forge/maker-zip",
+          "platforms": [
+            "darwin",
+            "linux",
+            "win32"
+          ]
+        }
+      ]
+    }
+  }
+}

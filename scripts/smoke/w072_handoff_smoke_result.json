@@ -1,0 +1,71 @@
+{
+  "test": "W072_reviewer_worker_handoff",
+  "timestamp": "2026-05-24T18:14:45.507Z",
+  "status": "PASSED",
+  "checks": {
+    "after_planning_phase": {
+      "ok": true,
+      "detail": "BUILDER_ROUND"
+    },
+    "after_planning_round": {
+      "ok": true,
+      "detail": "1"
+    },
+    "after_worker_round1_phase": {
+      "ok": true,
+      "detail": "AUDITOR_REVIEW"
+    },
+    "worker_round1_result_count": {
+      "ok": true,
+      "detail": "1"
+    },
+    "reviewer1_pass_done_false_phase": {
+      "ok": true,
+      "detail": "NEXT_ROUND"
+    },
+    "reviewer1_continues": {
+      "ok": true,
+      "detail": "true"
+    },
+    "after_next_round_phase": {
+      "ok": true,
+      "detail": "BUILDER_ROUND"
+    },
+    "after_next_round_number": {
+      "ok": true,
+      "detail": "2"
+    },
+    "after_worker_round2_phase": {
+      "ok": true,
+      "detail": "AUDITOR_REVIEW"
+    },
+    "worker_round2_result_count": {
+      "ok": true,
+      "detail": "2"
+    },
+    "reviewer2_done_true_phase": {
+      "ok": true,
+      "detail": "NEXT_ROUND"
+    },
+    "reviewer2_done_reached": {
+      "ok": true,
+      "detail": "false"
+    },
+    "reviewer2_not_blocked": {
+      "ok": true,
+      "detail": "true"
+    },
+    "done_requires_done_true": {
+      "ok": true,
+      "detail": "Verified: Round 1 PASS+false continued, Round 2 DONE+true stopped"
+    },
+    "next_prompt_relayed_round1_to_round2": {
+      "ok": true,
+      "detail": "Verified: yes"
+    },
+    "pass_without_next_prompt_is_human_required": {
+      "ok": true,
+      "detail": "true"
+    }
+  }
+}

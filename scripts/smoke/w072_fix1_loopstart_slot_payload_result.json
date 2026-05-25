@@ -1,0 +1,75 @@
+{
+  "test": "W072_fix1_loopstart_slot_payload",
+  "timestamp": "2026-05-24T12:06:17.782Z",
+  "status": "PASSED",
+  "checks": {
+    "capabilities_detected": {
+      "ok": true,
+      "detail": "true"
+    },
+    "capabilities_keys": {
+      "ok": true,
+      "detail": "[\"claude\",\"opencode\",\"codex\",\"gemini\",\"agy\",\"goose\",\"aider\",\"mock\",\"custom\"]"
+    },
+    "safe_getCap_claude_no_error": {
+      "ok": true,
+      "detail": "got: found"
+    },
+    "safe_getCap_nonexistent_no_error": {
+      "ok": true,
+      "detail": "got: null (correct)"
+    },
+    "safe_getCap_mock_no_error": {
+      "ok": true,
+      "detail": "got: found"
+    },
+    "reviewerProviderId_normalized": {
+      "ok": true,
+      "detail": "claude"
+    },
+    "workerProviderId_normalized": {
+      "ok": true,
+      "detail": "claude"
+    },
+    "reviewer_slot_set": {
+      "ok": true,
+      "detail": "provider=claude path=found"
+    },
+    "worker_slot_set": {
+      "ok": true,
+      "detail": "provider=claude path=found"
+    },
+    "supervisor_slot_idle": {
+      "ok": true,
+      "detail": "idle/"
+    },
+    "bothCoreSlotsReady": {
+      "ok": true,
+      "detail": "true"
+    },
+    "supervisorOptional": {
+      "ok": true,
+      "detail": "true"
+    },
+    "no_typeerror": {
+      "ok": true,
+      "detail": "Verified - getCap never throws TypeError on missing provider"
+    },
+    "detectAllCapabilities_before_setSlotCli": {
+      "ok": true,
+      "detail": "true"
+    },
+    "safe_capability_accessor_in_main": {
+      "ok": true,
+      "detail": "true"
+    },
+    "slot_gate_present": {
+      "ok": true,
+      "detail": "true"
+    },
+    "old_REAL_PROVIDER_gate_minimized": {
+      "ok": true,
+      "detail": "old occurrences: 0 (legacy paths only)"
+    }
+  }
+}

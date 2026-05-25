@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';">
+    <title>AgentLoopHub Mini</title>
+    <link rel="stylesheet" href="../node_modules/xterm/css/xterm.css">
+    <link rel="stylesheet" href="./style.css">
+    <style>
+      .slot-status-strip { display:flex; align-items:center; gap:6px; padding:2px 8px; background:#1a1a2e; border-bottom:1px solid #2a2a4e; font-size:11px; line-height:1.4; overflow:hidden; white-space:nowrap; }
+      .slot-status-phase { font-weight:bold; color:#7ec8e3; min-width:110px; }
+      .slot-status-action { color:#ccc; flex:1; overflow:hidden; text-overflow:ellipsis; }
+      .slot-status-detail { color:#888; }
+      .slot-status-links { display:flex; gap:3px; }
+      .slot-link-btn { font-size:10px; padding:0 4px; background:#2a2a4e; color:#aaa; border:1px solid #3a3a6e; border-radius:2px; cursor:pointer; }
+      .slot-link-btn:hover { background:#3a3a6e; color:#fff; }
+    </style>
+  </head>
+  <body>
+    <div class="app-shell">
+      <div class="main-grid">
+
+        <!-- ===== LEFT: Reviewer Slot ===== -->
+        <section class="panel auditor-panel" aria-label="Reviewer slot panel">
+          <div class="panel-head">
+            <div class="panel-title-row">
+              <h1 class="panel-title title-auditor">Reviewer (Slot)</h1>
+            </div>
+          </div>
+          <div class="role-topline auditor-topline">
+            <label class="sel-label role-label">Reviewer</label>
+            <select id="auditor-select" class="sel-dropdown role-provider-select">
+              <option value="mock">Mock</option>
+              <option value="claude">Claude</option>
+              <option value="codex">Codex</option>
+              <option value="opencode">OpenCode</option>
+              <option value="agy">Antigravity / AGY</option>
+              <option value="gemini">Gemini CLI</option>
+              <option value="goose">Goose</option>
+              <option value="aider">Aider</option>
+              <option value="custom">Custom</option>
+            </select>
+            <span class="auto-status" id="auditor-auto-status" title="Automation readiness"></span>
+            <span class="status-tag">状态</span>
+            <span id="auditor-status-badge" class="status-badge role-status-badge badge-idle">
+              <span class="badge-dot"></span>
+              DISCONNECTED
+            </span>
+            <button id="auditor-connect-btn" type="button" class="connect-btn-inline connect-auditor-inline role-connect-button">连接</button>
+          </div>
+          <!-- legacy smoke marker: <div class="panel-term-card" -->
+          <div class="panel-term-card terminal-card" data-terminal-card="terminal-card">
+            <div class="terminal-title-row term-card-head" data-terminal-title-row="terminal-title-row">
+              <span class="term-card-title">Reviewer Terminal</span>
+            </div>
+            <div id="auditor-slot-status" class="slot-status-strip" style="display:none;">
+              <span class="slot-status-phase">IDLE</span>
+              <span class="slot-status-action"></span>
+              <span class="slot-status-detail"></span>
+              <span class="slot-status-links">
+                <button class="slot-link-btn" data-action="open-step" title="打开 step 目录">step</button>
+                <button class="slot-link-btn" data-action="open-result" title="打开 result.json">result</button>
+                <button class="slot-link-btn" data-action="open-diagnostics" title="打开 diagnostics.json">diag</button>
+                <button class="slot-link-btn" data-action="open-transcript" title="打开 transcript">transcript</button>
+              </span>
+            </div>
+            <div class="term-card-body">
+              <div id="auditor-terminal" class="terminal-output-viewport terminal-container terminal-output" data-terminal-output="terminal-output" data-terminal-output-viewport="terminal-output-viewport">
+                <div class="terminal-output-content term-default-text" id="auditor-term-default-text" data-terminal-output-content="terminal-output-content">
+                  <span class="term-line">[system] terminal initialized</span>
+                  <span class="term-line">[system] waiting for connection...</span>
+                  <span class="term-line term-prompt">auditor&gt; <span class="term-cursor">█</span></span>
+                </div>
+              </div>
+            </div>
+            <div class="panel-foot terminal-footer">
+              <span class="foot-item">会话 <strong id="auditor-session-id">AUD-20250523-001</strong></span>
+              <span class="foot-item">连接 <strong id="auditor-conn-status">未连接</strong></span>
+              <span class="foot-item">行数 <strong id="auditor-line-count">0</strong></span>
+              <button id="auditor-clear" type="button" class="foot-btn">清屏</button>
+            </div>
+            <div class="terminal-input-row">
+              <span class="term-input-prompt terminal-prompt">auditor&gt;</span>
+              <input id="auditor-terminal-input" class="terminal-input-field" data-terminal-input="terminal-input" type="text" autocomplete="off" placeholder="输入命令后按 Enter..." />
+            </div>
+          </div>
+        </section>
+
+        <!-- ===== CENTER: Supervisor / Scheduler (Optional) ===== -->
+        <section class="panel control-panel" aria-label="Supervisor slot (optional)">
+          <div class="panel-head">
+            <div class="panel-title-row">
+              <h1 class="panel-title title-control">控制台</h1>
+            </div>
+          </div>
+          <div class="ctrl-body">
+
+            <div class="project-dir-line">
+              <span class="ctrl-label project-dir-label">项目目录</span>
+              <input type="text" id="project-dir" class="ctrl-input dir-input" readonly placeholder="C:\AgentLoopHub Mini" value="C:\AgentLoopHub Mini" aria-label="项目目录">
+              <button id="select-project-dir" type="button" class="btn-sm btn-blue">选择目录</button>
+              <button id="goal-edit-btn" type="button" class="btn-sm btn-outline" title="编辑项目目标">新建任务 / 编辑目标</button>
+            </div>
+
+            <!-- W082: Goal edit modal (hidden by default) -->
+            <div id="goal-edit-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-label="编辑项目目标">
+              <div class="modal-content">
+                <div class="modal-header">
+                  <h2>项目目标</h2>
+                  <button id="goal-modal-close" type="button" class="close-btn">&times;</button>
+                </div>
+                <div class="modal-body">
+                  <label class="ctrl-field">
+                    <span class="ctrl-label">项目方案 / 目标 / 总提示词</span>
+                    <textarea id="project-plan" class="ctrl-textarea modal-textarea" rows="5" placeholder="请在此输入项目方案、目标或总提示词..."></textarea>
+                  </label>
+                </div>
+                <div class="modal-footer">
+                  <button id="goal-clear-btn" type="button" class="btn-sm btn-ghost modal-clear-btn" title="清除目标" style="display:none;">清除</button>
+                  <button id="goal-modal-save" type="button" class="act-btn act-start">保存</button>
+                  <button id="goal-modal-cancel" type="button" class="act-btn act-stop">取消</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- W082: Decompose prompt moved to hidden controls for advanced settings -->
+            <div style="display:none" aria-hidden="true">
+              <textarea id="decompose-prompt" rows="1" placeholder=""></textarea>
+              <!-- legacy accordion section placeholders for compatibility -->
+              <span id="planPromptSummary"></span>
+              <span id="decompositionPromptSummary"></span>
+              <span id="goal-compact-summary" class="goal-summary-text" hidden>未设置目标</span>
+            </div>
+
+            <div class="supervisor-top-controls">
+              <div class="compact-control-row supervisor-provider-row">
+              <label class="ctrl-field ctrl-field-inline compact-field supervisor-provider-field">
+                <span class="ctrl-label">Supervisor</span>
+                <select id="supervisor-select" class="sel-dropdown">
+                  <option value="none">-- None (Optional) --</option>
+                  <option value="mock">Mock</option>
+                  <option value="claude">Claude</option>
+                  <option value="codex">Codex</option>
+                  <option value="opencode">OpenCode</option>
+                  <option value="agy">Antigravity / AGY</option>
+                  <option value="gemini">Gemini CLI</option>
+                  <option value="goose">Goose</option>
+                  <option value="aider">Aider</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </label>
+              <div class="supervisor-connect-block">
+              <div class="supervisor-status-line supervisor-status-row-compact">
+                <span class="ctrl-label supervisor-status-label">状态</span>
+                <span id="supervisor-status-badge" class="status-badge badge-idle" data-fix13-class="supervisor-status-badge">
+                  <span class="badge-dot"></span>
+                  DISCONNECTED
+                </span>
+                <button id="supervisor-connect-btn" type="button" class="connect-btn-inline connect-supervisor-inline supervisor-connect-btn">连接</button>
+              </div>
+              </div>
+              </div>
+              <div class="compact-control-row permission-monitor-row">
+              <label class="ctrl-field ctrl-field-inline compact-field permission-field">
+                <span class="ctrl-label">权限控制</span>
+                <select id="permission-select" class="sel-dropdown perm-select">
+                  <option value="NONE">无权限</option>
+                  <option value="ALLOW_ONCE">允许本次</option>
+                  <option value="STAGE_FULL_PERMISSION">项目内权限</option>
+                  <option value="PROJECT_FULL_PERMISSION">完全权限</option>
+                </select>
+                <span class="perm-note">仅状态记录，不执行真实命令</span>
+              </label>
+              <label class="ctrl-field ctrl-field-inline compact-field monitor-interval-control">
+                <span class="monitor-interval-label supervisor-monitor-label">监控间隔</span>
+                <select id="supervisor-monitor-interval" class="sel-dropdown monitor-interval-select supervisor-monitor-select">
+                  <option value="10">10分钟</option>
+                  <option value="15">15分钟</option>
+                  <option value="20" selected>20分钟</option>
+                  <option value="30">30分钟</option>
+                  <option value="60">60分钟</option>
+                </select>
+              </label>
+              </div>
+            </div>
+
+            <!-- === W081/W082: Supervisor Status Area (always visible) === -->
+            <div id="supervisor-status-area" class="supervisor-status-area">
+              <div class="status-row">
+                <span class="status-label-sm">模式:</span>
+                <span id="supervisor-mode-badge" class="mode-badge supervisor-agent">SUPERVISOR_AGENT</span>
+                <span class="status-label-sm">Epoch:</span>
+                <span id="supervisor-epoch-display" class="epoch-badge">001</span>
+                <span class="status-label-sm">Phase:</span>
+                <span class="status-value-sm" id="supervisor-phase-display">-</span>
+              </div>
+              <div class="status-row" style="margin-top:2px;">
+                <span class="status-label-sm">Round:</span>
+                <span class="status-value-sm" id="supervisor-round-display">0</span>
+                <span class="status-label-sm">Next:</span>
+                <span class="status-value-sm" id="supervisor-next-display">-</span>
+                <span class="status-label-sm">Tool Calls:</span>
+                <span class="status-value-sm" id="supervisor-toolcalls-display">0</span>
+              </div>
+            </div>
+
+            <div class="action-bar">
+              <button id="start-loop" type="button" class="act-btn act-start">开始</button>
+              <button id="run-one-round" type="button" class="act-btn act-run">运行一轮</button>
+              <button id="pause-loop" type="button" class="act-btn act-pause">暂停</button>
+              <button id="resume-loop" type="button" class="act-btn act-resume">继续</button>
+              <button id="stop-loop" type="button" class="act-btn act-stop">停止</button>
+              <button id="manual-takeover" type="button" class="act-btn act-takeover">人工接管</button>
+            </div>
+
+            <div class="panel-term-card terminal-card supervisor-terminal-card" data-terminal-card="terminal-card">
+              <div class="terminal-title-row term-card-head" data-terminal-title-row="terminal-title-row">
+                <span class="term-card-title" id="supervisor-terminal-title">Supervisor CLI Terminal</span>
+              </div>
+              <div class="term-card-body supervisor-terminal-body">
+                <!-- legacy smoke marker: class="terminal-container supervisor-terminal" -->
+                <div id="supervisor-terminal" class="terminal-container supervisor-terminal terminal-output-viewport terminal-output" data-terminal-output="terminal-output" data-terminal-output-viewport="terminal-output-viewport">
+                  <div class="terminal-output-content term-default-text" id="supervisor-term-default-text" data-terminal-output-content="terminal-output-content">
+                    <span class="term-line">[system] terminal initialized</span>
+                    <span class="term-line">[system] waiting for connection...</span>
+                    <span class="term-line term-prompt">scheduler&gt; <span class="term-cursor">█</span></span>
+                  </div>
+                </div>
+              </div>
+              <div class="term-card-foot terminal-footer supervisor-terminal-footer">
+                <span class="foot-item">会话 <strong id="supervisor-session-id">SCH-20250523-001</strong></span>
+                <span class="foot-item">连接 <strong id="supervisor-conn-status">未连接</strong></span>
+                <span class="foot-item">行数 <strong id="supervisor-line-count">0</strong></span>
+                <button id="supervisor-clear" type="button" class="foot-btn">清屏</button>
+              </div>
+              <div class="terminal-input-row supervisor-terminal-input-row">
+                <span class="term-input-prompt terminal-prompt" id="supervisor-prompt-label">scheduler&gt;</span>
+                <input id="supervisor-terminal-input" class="terminal-input-field" data-terminal-input="terminal-input" type="text" autocomplete="off" placeholder="输入命令后按 Enter..." />
+              </div>
+            </div>
+
+            <div class="supervisor-terminal-controls" style="display:none" aria-hidden="true"></div>
+
+            <div style="display:none" aria-hidden="true">
+              <span id="memory-status"></span>
+              <span id="handoff-status"></span>
+              <span id="next-prompt-status"></span>
+              <span id="archive-index-status"></span>
+              <span id="selected-builder-provider"></span>
+              <span id="selected-auditor-provider"></span>
+              <span id="real-provider-selected"></span>
+              <span id="real-cli-integration-enabled"></span>
+              <span id="next-prompt-reviewed"></span>
+              <span id="last-gate-result"></span>
+              <span id="gate-status"></span>
+              <span id="blocked-reason"></span>
+              <span id="archive-index-round-count"></span>
+              <span id="last-archive-backfill-at"></span>
+              <span id="review-panel-status"></span>
+              <span id="blocked-status"></span>
+              <span id="blocked-action"></span>
+              <span id="permission-mode"></span>
+              <span id="permission-scope"></span>
+              <span id="full-permission-enabled"></span>
+              <span id="full-permission-scope"></span>
+              <span id="full-permission-state-only"></span>
+              <span id="manual-intervention-required"></span>
+              <span id="stopped-by-user"></span>
+              <span id="blocked-history-count"></span>
+              <span id="renderer-ready"></span>
+              <span id="mock-round-completed"></span>
+              <span id="mock-round-completed-count"></span>
+              <span id="blocked-dialog-ready"></span>
+            </div>
+
+            <!-- Settings panel (hidden by default) -->
+            <section id="settings-panel" class="sub-panel" aria-label="Settings" hidden>
+              <header class="section-header">
+                <h2>设置</h2>
+                <button id="settings-close" type="button" class="close-btn">&times;</button>
+              </header>
+
+              <div class="settings-section">
+                <span class="settings-label">BLOCKED 状态</span>
+                <div id="settings-blocked-info" class="settings-info-text"></div>
+                <button id="settings-show-blocked" type="button">显示 BLOCKED 详情</button>
+              </div>
+
+              <section id="blocked-panel" class="blocked-panel settings-blocked-panel" aria-label="BLOCKED Resolution Panel" hidden>
+                <header class="section-header">
+                  <h2>BLOCKED</h2>
+                  <p class="blocked-permission-note">完全权限当前仅为状态记录，不会自动修改系统、读取密钥、启动真实 CLI、关闭审计或发布项目。</p>
+                </header>
+                <div class="blocked-info-grid">
+                  <div class="blocked-info-item"><span>Blocked Reason</span><strong id="bp-blocked-reason">-</strong></div>
+                  <div class="blocked-info-item"><span>Last Gate Result</span><strong id="bp-last-gate-result">-</strong></div>
+                  <div class="blocked-info-item"><span>Round ID</span><strong id="bp-round-id">-</strong></div>
+                  <div class="blocked-info-item"><span>Stage ID</span><strong id="bp-stage-id">-</strong></div>
+                  <div class="blocked-info-item"><span>Selected Builder</span><strong id="bp-builder-provider">-</strong></div>
+                  <div class="blocked-info-item"><span>Selected Auditor</span><strong id="bp-auditor-provider">-</strong></div>
+                  <div class="blocked-info-item"><span>Next Prompt Reviewed</span><strong id="bp-next-prompt-reviewed">-</strong></div>
+                  <div class="blocked-info-item"><span>Real CLI Enabled</span><strong id="bp-real-cli-enabled">false</strong></div>
+                  <div class="blocked-info-item"><span>Recommended Action</span><strong id="bp-recommended-action">Review blocked reason and choose a resolution.</strong></div>
+                </div>
+                <div class="blocked-actions">
+                  <button id="blocked-manual-handle" type="button" class="danger">手动处理</button>
+                  <button id="blocked-allow-once" type="button">允许本次</button>
+                  <button id="blocked-stage-full-permission" type="button">本阶段完全权限</button>
+                  <button id="blocked-project-full-permission" type="button">本项目完全权限</button>
+                  <button id="blocked-stop-project" type="button" class="danger">停止项目</button>
+                  <button id="blocked-clear" type="button">清除 BLOCKED 状态</button>
+                </div>
+              </section>
+
+              <div class="settings-section">
+                <span class="settings-label">数据维护</span>
+                <button id="settings-backfill" type="button">回填 Archive Index</button>
+              </div>
+
+              <!-- === W081: Cleanup Test Cache / Old Run Data === -->
+              <div class="settings-section cleanup-section">
+                <span class="settings-label">清理测试缓存 / 旧运行数据</span>
+                <p class="cleanup-warning">默认仅预览（dry-run），不会直接删除文件。确认后才会执行清理。</p>
+                <div id="cleanup-preview-area" class="cleanup-preview" style="display:none;"></div>
+                <div class="settings-actions">
+                  <button id="cleanup-preview-btn" type="button" class="cleanup-btn preview">预览 (dry-run)</button>
+                  <button id="cleanup-apply-btn" type="button" class="cleanup-btn apply" disabled>确认清理 (apply)</button>
+                </div>
+                <div id="cleanup-status" class="settings-info-text" style="margin-top:4px;"></div>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">memory_latest.md</span>
+                <textarea id="settings-memory-editor" rows="4" spellcheck="false"></textarea>
+                <div class="settings-actions">
+                  <button id="settings-load-memory" type="button">加载</button>
+                  <button id="settings-save-memory" type="button">保存</button>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">handoff_latest.md</span>
+                <textarea id="settings-handoff-editor" rows="4" spellcheck="false"></textarea>
+                <div class="settings-actions">
+                  <button id="settings-load-handoff" type="button">加载</button>
+                  <button id="settings-save-handoff" type="button">保存</button>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">next_builder_prompt.md</span>
+                <textarea id="settings-next-prompt-editor" rows="4" spellcheck="false"></textarea>
+                <div class="settings-actions">
+                  <button id="settings-load-next-prompt" type="button">加载</button>
+                  <button id="settings-save-next-prompt" type="button">保存</button>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">分解提示词 (高级 Prompt 模板)</span>
+                <textarea id="settings-decompose-prompt-editor" rows="3" spellcheck="false" placeholder="在此编辑分解提示词模板（不在主界面显示）..."></textarea>
+                <div class="settings-actions">
+                  <button id="settings-load-decompose" type="button">加载</button>
+                  <button id="settings-save-decompose" type="button">保存</button>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">审阅状态</span>
+                <div class="settings-actions">
+                  <button id="settings-mark-reviewed" type="button">标记已审阅</button>
+                  <button id="settings-clear-reviewed" type="button">清除审阅</button>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">Custom CLI 配置</span>
+                <div class="custom-cli-grid">
+                  <label class="custom-cli-field">
+                    <span>Display Name</span>
+                    <input id="custom-cli-name" type="text" placeholder="My CLI" />
+                  </label>
+                  <label class="custom-cli-field">
+                    <span>Command Path</span>
+                    <input id="custom-cli-path" type="text" placeholder="C:\path\to\cli.exe" />
+                  </label>
+                  <label class="custom-cli-field">
+                    <span>Args</span>
+                    <input id="custom-cli-args" type="text" placeholder="optional args" />
+                  </label>
+                  <label class="custom-cli-field">
+                    <span>Working Dir</span>
+                    <input id="custom-cli-cwd" type="text" placeholder="optional cwd" />
+                  </label>
+                </div>
+                <div class="settings-actions">
+                  <button id="custom-cli-save" type="button">保存配置</button>
+                  <button id="custom-cli-test" type="button">测试连接</button>
+                  <span id="custom-cli-status" class="custom-cli-status-text"></span>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">CLI 能力详情</span>
+                <button id="settings-refresh-caps" type="button">刷新 CLI 检测</button>
+                <pre id="settings-cap-summary" class="settings-info-text" style="max-height:300px; overflow-y:auto; font-size:10px;"></pre>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">运行状态摘要</span>
+                <pre id="settings-state-summary" class="settings-info-text"></pre>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">Next Builder Prompt (Read-Only)</span>
+                <pre id="settings-next-prompt-preview" class="settings-info-text"></pre>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">Provider Gate Dry-Run</span>
+                <pre id="settings-gate-dry-run" class="settings-info-text"></pre>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">Session Lifecycle</span>
+                <pre id="settings-session-lifecycle" class="settings-info-text"></pre>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">Real CLI Preflight Dry-Run</span>
+                <pre id="settings-real-cli-preflight" class="settings-info-text"></pre>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">Real CLI One-Shot (W033) Ledger</span>
+                <pre id="settings-one-shot-ledger" class="settings-info-text"></pre>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">Provider Registry</span>
+                <div id="settings-provider-registry" class="settings-info-text"></div>
+                <button id="settings-refresh-registry" type="button">刷新 Registry</button>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">Real CLI Status</span>
+                <div id="settings-real-cli-status" class="settings-info-text"></div>
+                <button id="settings-refresh-real-cli" type="button">刷新 Real CLI 状态</button>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">Approval Protocol</span>
+                <div id="settings-approval-protocol" class="settings-info-text"></div>
+                <button id="settings-refresh-approval" type="button">刷新 Approval 状态</button>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">Pre-Arm Final Gate</span>
+                <div id="settings-pre-arm-gate" class="settings-info-text"></div>
+                <button id="settings-refresh-pre-arm" type="button">刷新 Pre-Arm 状态</button>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">Real CLI One-Shot (W033)</span>
+                <div id="settings-one-shot" class="settings-info-text"></div>
+                <button id="settings-refresh-one-shot" type="button">刷新 One-Shot 状态</button>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">OpenCode Provider Status</span>
+                <div id="settings-provider-status" class="settings-info-text"></div>
+                <button id="settings-refresh-provider-status" type="button">刷新 Provider 状态</button>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">Provider Self-Check (Cross-Machine)</span>
+                <div id="settings-provider-self-check" class="settings-info-text"></div>
+                <button id="settings-refresh-self-check" type="button">重新自检</button>
+              </div>
+
+              <div class="settings-section">
+                <span class="settings-label">刷新所有状态</span>
+                <button id="settings-refresh-all" type="button">全部刷新</button>
+              </div>
+
+              <div class="settings-section w050-section">
+                <span class="settings-label">W050 真实 CLI 单轮验证</span>
+                <div class="settings-info-text" id="settings-w050-approval-status">批准状态: 未创建</div>
+                <label class="settings-label">Approval Hash (SHA-256)</label>
+                <textarea id="settings-w050-hash" rows="2" spellcheck="false" placeholder="Paste the SHA-256 approval hash..."></textarea>
+                <div class="settings-actions">
+                  <button id="settings-w050-create-approval" type="button">创建批准</button>
+                  <button id="settings-w050-validate-approval" type="button">验证批准</button>
+                </div>
+                <div class="settings-actions">
+                  <button id="settings-w050-run-round" type="button" class="primary" disabled>执行真实 CLI 单轮</button>
+                  <button id="settings-w050-stop-process" type="button" class="danger" disabled>停止进程</button>
+                </div>
+                <pre id="settings-w050-process-state" class="settings-info-text"></pre>
+                <pre id="settings-w050-output" class="settings-info-text" style="max-height:120px;"></pre>
+              </div>
+
+              <div class="settings-section provider-doctor-section">
+                <span class="settings-label">Provider Doctor / CLI 自动配置中心</span>
+                <pre id="settings-provider-doctor-info" class="settings-info-text">点击"检测 CLI"查看可用 provider</pre>
+                <label class="settings-label">
+                  <input id="settings-show-raw-provider-events" type="checkbox">
+                  显示 raw provider events
+                </label>
+                <div class="settings-actions">
+                  <button id="settings-provider-detec" type="button">检测 CLI</button>
+                  <button id="settings-provider-init-opencode" type="button">初始化 OpenCode</button>
+                  <button id="settings-provider-verify-opencode" type="button" disabled>验证 READY</button>
+                  <button id="settings-provider-clear-opencode" type="button">清除缓存</button>
+                </div>
+                <pre id="settings-provider-registry-view" class="settings-info-text"></pre>
+              </div>
+            </section>
+
+            <!-- Logs panel (hidden by default) - inside settings -->
+            <section id="logs-panel" class="sub-panel" aria-label="Logs" hidden>
+              <header class="section-header">
+                <h2>事件日志</h2>
+                <div class="log-panel-counts" style="margin-left:12px;font-size:10px;color:var(--text-muted);">
+                  <span id="log-count-total" class="log-count">0</span> |
+                  <span id="log-count-errors" class="log-count log-count-error">0</span> 错误 |
+                  <span id="log-count-warns" class="log-count log-count-warn">0</span> 警告
+                </div>
+                <button id="logs-close" type="button" class="close-btn">&times;</button>
+              </header>
+              <div class="log-panel-filters" style="padding:6px 12px;display:flex;gap:3px;flex-wrap:wrap;border-bottom:1px solid var(--border-color);">
+                <button class="log-filter active" data-filter="all">All</button>
+                <button class="log-filter" data-filter="scheduler">Scheduler</button>
+                <button class="log-filter" data-filter="worker">Worker</button>
+                <button class="log-filter" data-filter="reviewer">Reviewer</button>
+                <button class="log-filter" data-filter="supervisor">Supervisor</button>
+                <button class="log-filter" data-filter="pty">PTY</button>
+                <button class="log-filter" data-filter="error">Errors</button>
+                <button class="log-filter" data-filter="warn">Warnings</button>
+                <button id="logs-refresh" class="log-filter" style="margin-left:auto;">刷新</button>
+                <button id="logs-open-dir" class="log-filter">打开目录</button>
+              </div>
+              <div id="event-log-list" class="log-panel-list" style="max-height:400px;overflow-y:auto;padding:4px;"></div>
+            </section>
+
+          </div>
+        </section>
+
+        <!-- ===== RIGHT: Worker Slot ===== -->
+        <section class="panel builder-panel" aria-label="Worker slot panel">
+          <div class="panel-head">
+            <div class="panel-title-row">
+              <h1 class="panel-title title-builder">Worker (Slot)</h1>
+            </div>
+          </div>
+          <div class="role-topline builder-topline">
+            <label class="sel-label role-label">Worker</label>
+            <select id="builder-select" class="sel-dropdown role-provider-select">
+              <option value="mock">Mock</option>
+              <option value="claude">Claude</option>
+              <option value="codex">Codex</option>
+              <option value="opencode">OpenCode</option>
+              <option value="agy">Antigravity / AGY</option>
+              <option value="gemini">Gemini CLI</option>
+              <option value="goose">Goose</option>
+              <option value="aider">Aider</option>
+              <option value="custom">Custom</option>
+            </select>
+            <span class="auto-status" id="builder-auto-status" title="Automation readiness"></span>
+            <span class="status-tag">状态</span>
+            <span id="builder-status-badge" class="status-badge role-status-badge badge-idle">
+              <span class="badge-dot"></span>
+              DISCONNECTED
+            </span>
+            <button id="builder-connect-btn" type="button" class="connect-btn-inline connect-builder-inline role-connect-button">连接</button>
+          </div>
+          <!-- legacy smoke marker: <div class="panel-term-card" -->
+          <div class="panel-term-card terminal-card" data-terminal-card="terminal-card">
+            <div class="terminal-title-row term-card-head" data-terminal-title-row="terminal-title-row">
+              <span class="term-card-title">Worker Terminal</span>
+            </div>
+            <div id="builder-slot-status" class="slot-status-strip" style="display:none;">
+              <span class="slot-status-phase">IDLE</span>
+              <span class="slot-status-action"></span>
+              <span class="slot-status-detail"></span>
+              <span class="slot-status-links">
+                <button class="slot-link-btn" data-action="open-step" title="打开 step 目录">step</button>
+                <button class="slot-link-btn" data-action="open-result" title="打开 result.json">result</button>
+                <button class="slot-link-btn" data-action="open-diagnostics" title="打开 diagnostics.json">diag</button>
+                <button class="slot-link-btn" data-action="open-transcript" title="打开 transcript">transcript</button>
+              </span>
+            </div>
+            <div class="term-card-body">
+              <div id="builder-terminal" class="terminal-output-viewport terminal-container terminal-output" data-terminal-output="terminal-output" data-terminal-output-viewport="terminal-output-viewport">
+                <div class="terminal-output-content term-default-text" id="builder-term-default-text" data-terminal-output-content="terminal-output-content">
+                  <span class="term-line">[system] terminal initialized</span>
+                  <span class="term-line">[system] waiting for connection...</span>
+                  <span class="term-line term-prompt">builder&gt; <span class="term-cursor">█</span></span>
+                </div>
+              </div>
+            </div>
+            <div class="panel-foot terminal-footer">
+              <span class="foot-item">会话 <strong id="builder-session-id">BLD-20250523-001</strong></span>
+              <span class="foot-item">连接 <strong id="builder-conn-status">未连接</strong></span>
+              <span class="foot-item">行数 <strong id="builder-line-count">0</strong></span>
+              <button id="builder-clear" type="button" class="foot-btn">清屏</button>
+            </div>
+            <div class="terminal-input-row">
+              <span class="term-input-prompt terminal-prompt">builder&gt;</span>
+              <input id="builder-terminal-input" class="terminal-input-field" data-terminal-input="terminal-input" type="text" autocomplete="off" placeholder="输入命令后按 Enter..." />
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- ===== BOTTOM: Global Status Bar ===== -->
+      <footer class="global-status-bar" aria-label="Global status bar">
+        <div class="status-item">
+          <span class="status-label">总体状态</span>
+          <strong id="global-status" class="status-value">就绪</strong>
+        </div>
+        <span class="status-divider"></span>
+        <div class="status-item">
+          <span class="status-label">当前轮次</span>
+          <strong id="global-round-id" class="status-value round-value">0</strong>
+        </div>
+        <span class="status-divider"></span>
+        <div class="status-item">
+          <span class="status-label">当前阶段</span>
+          <strong id="global-stage-id" class="status-value stage-value">-</strong>
+        </div>
+        <span class="status-divider"></span>
+        <div class="status-item">
+          <span class="status-label">最近审计</span>
+          <strong id="global-audit-result" class="status-value audit-value">-</strong>
+        </div>
+        <span class="status-divider"></span>
+        <div class="status-item">
+          <span class="status-label">连续失败</span>
+          <strong id="global-fail-count" class="status-value failure-value">0</strong>
+        </div>
+        <span class="status-divider"></span>
+        <div class="status-item progress-group" id="global-progress-group">
+          <span class="status-label">总体进度</span>
+          <strong id="global-progress" class="status-value progress-value">0%</strong>
+          <div class="status-progress-bar" id="global-progress-bar" aria-label="总体进度条">
+            <div id="global-progress-bar-fill" class="status-progress-fill" style="width:0%" data-progress="0"></div>
+          </div>
+        </div>
+        <span class="status-divider"></span>
+        <div class="status-actions">
+          <span id="cleanup-status-label" class="status-label" style="display:none;color:var(--amber);font-size:10px;"></span>
+          <button id="bottom-reset-project" type="button" class="status-reset-btn" title="清空三端终端可见输出">清空</button>
+          <button id="bottom-logs-button" type="button" class="status-logs-btn" title="打开日志">
+            <span class="log-dot"></span> 日志 <span id="global-log-status" class="log-label">已记录</span>
+          </button>
+          <button id="bottom-settings-button" type="button" class="status-settings-btn" title="设置">设置</button>
+        </div>
+      </footer>
+    </div>
+
+    <script src="../node_modules/xterm/lib/xterm.js"></script>
+    <script type="module" src="./renderer.js"></script>
+  </body>
+</html>

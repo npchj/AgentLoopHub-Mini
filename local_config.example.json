@@ -1,0 +1,12 @@
+{
+  "builder": {
+    "provider": "mock",
+    "custom_command": "node scripts/mock_builder.js"
+  },
+  "auditor": {
+    "provider": "mock",
+    "custom_command": "node scripts/mock_auditor.js"
+  },
+  "fresh_builder_context_each_round": true,
+  "fresh_auditor_context_each_round": true
+}

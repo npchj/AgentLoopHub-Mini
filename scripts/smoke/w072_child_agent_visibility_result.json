@@ -1,0 +1,52 @@
+{
+  "test": "W072_child_agent_visibility_contract",
+  "timestamp": "2026-05-23T07:08:47.689Z",
+  "status": "PASSED",
+  "checks": {
+    "terminal_has_appendData": {
+      "ok": true,
+      "detail": "true"
+    },
+    "terminal_append_is_direct": {
+      "ok": true,
+      "detail": "appendData passes raw PTY bytes through"
+    },
+    "transcript_write_function_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "ptydata_sent_to_terminal_unmodified": {
+      "ok": true,
+      "detail": "true"
+    },
+    "direct_messages_present": {
+      "ok": true,
+      "detail": "Count: 37"
+    },
+    "user_terminal_input_handler_present": {
+      "ok": true,
+      "detail": "true"
+    },
+    "manual_takeover_handler_present": {
+      "ok": true,
+      "detail": "true"
+    },
+    "ptymanager_preserves_raw_output": {
+      "ok": true,
+      "detail": "true"
+    },
+    "transcript_excerpt_in_diagnostics": {
+      "ok": true,
+      "detail": "true"
+    },
+    "xterm_terminal_initialized": {
+      "ok": true,
+      "detail": "true"
+    },
+    "not_only_started_finished_messages": {
+      "ok": true,
+      "detail": "true"
+    }
+  },
+  "summary": "Child agent/TUI visibility contract verified. Raw PTY output preserved, no filtering, manual takeover available."
+}

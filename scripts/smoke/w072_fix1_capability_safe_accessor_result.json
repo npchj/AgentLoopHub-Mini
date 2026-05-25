@@ -1,0 +1,47 @@
+{
+  "test": "W072_fix1_capability_safe_accessor",
+  "timestamp": "2026-05-23T07:31:26.160Z",
+  "status": "PASSED",
+  "checks": {
+    "getCap_claude_no_error": {
+      "ok": true,
+      "detail": "found"
+    },
+    "getCap_missing_no_error": {
+      "ok": true,
+      "detail": "null (correct)"
+    },
+    "getCap_undefined_map_no_error": {
+      "ok": true,
+      "detail": "null (correct)"
+    },
+    "getCap_null_map_no_error": {
+      "ok": true,
+      "detail": "null (correct)"
+    },
+    "getCap_mock_works_with_undefined_map": {
+      "ok": true,
+      "detail": "null"
+    },
+    "main_has_getCapability_function": {
+      "ok": true,
+      "detail": "true"
+    },
+    "getCapability_checks_for_null": {
+      "ok": true,
+      "detail": "true"
+    },
+    "structured_error_instead_of_throw": {
+      "ok": true,
+      "detail": "true"
+    },
+    "detectAllCapabilities_returns_object": {
+      "ok": true,
+      "detail": "true (object)"
+    },
+    "detectAllCapabilities_not_undefined": {
+      "ok": true,
+      "detail": "true"
+    }
+  }
+}

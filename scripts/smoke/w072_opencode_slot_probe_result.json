@@ -1,0 +1,72 @@
+{
+  "test": "W072_opencode_slot_visible_tui_probe",
+  "timestamp": "2026-05-23T11:32:36.273Z",
+  "status": "PASSED",
+  "checks": {
+    "opencode_commandPath": {
+      "ok": true,
+      "detail": "C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd"
+    },
+    "opencode_version": {
+      "ok": true,
+      "detail": "1.15.10"
+    },
+    "worker_slot_has_opencode": {
+      "ok": true,
+      "detail": "true"
+    },
+    "opencode_oneShotReady": {
+      "ok": true,
+      "detail": "false"
+    },
+    "opencode_directVisiblePtyReady": {
+      "ok": true,
+      "detail": "true"
+    },
+    "opencode_visiblePtyAutomatable": {
+      "ok": true,
+      "detail": "false"
+    },
+    "opencode_truthful_automatable": {
+      "ok": true,
+      "detail": "visiblePtyAutomatable correctly reflects oneShot status"
+    },
+    "opencode_can_be_worker_in_visible_pty": {
+      "ok": true,
+      "detail": "true"
+    },
+    "opencode_manual_takeover_available": {
+      "ok": true,
+      "detail": "True - worker can be manually operated in terminal"
+    },
+    "opencode_modes_include_direct_visible_pty": {
+      "ok": true,
+      "detail": "true"
+    },
+    "opencode_modes_include_manual": {
+      "ok": true,
+      "detail": "true"
+    },
+    "opencode_not_discarded": {
+      "ok": true,
+      "detail": "OpenCode available as Worker in slot-based runtime"
+    },
+    "main_js_workers_no_oneshot_handled": {
+      "ok": true,
+      "detail": "true"
+    },
+    "main_js_direct_visible_pty_supported": {
+      "ok": true,
+      "detail": "true"
+    }
+  },
+  "openCodeSlotResult": {
+    "commandPath": "C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd",
+    "version": "1.15.10",
+    "workerSlotReady": true,
+    "nativeTuiVisible": true,
+    "automatable": false,
+    "manualTakeoverPossible": true,
+    "errorCodeIfFailed": "OPENCODE_AUTO_EXECUTION_NOT_VERIFIED"
+  }
+}

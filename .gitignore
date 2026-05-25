@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Electron/package outputs
+out/
+dist/
+release/
+*.asar
+
+# Runtime state, logs, and local run artifacts
+workspace/
+.agentloophub/
+reports/
+backups/
+*.log
+*.tmp
+*.pid
+
+# Local machine/provider discovery
+provider_capabilities.json
+local_config.json
+
+# Secrets and machine-local env files
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

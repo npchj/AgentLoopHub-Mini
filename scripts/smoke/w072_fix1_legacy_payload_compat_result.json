@@ -1,0 +1,71 @@
+{
+  "test": "W072_fix1_legacy_payload_compat",
+  "timestamp": "2026-05-23T07:31:26.074Z",
+  "status": "PASSED",
+  "checks": {
+    "reviewer_accepts_legacy_auditorProvider": {
+      "ok": true,
+      "detail": "true"
+    },
+    "reviewer_falls_back_to_state": {
+      "ok": true,
+      "detail": "true"
+    },
+    "worker_accepts_legacy_builderProvider": {
+      "ok": true,
+      "detail": "true"
+    },
+    "worker_falls_back_to_state": {
+      "ok": true,
+      "detail": "true"
+    },
+    "new_reviewerProvider_accepted": {
+      "ok": true,
+      "detail": "true"
+    },
+    "new_workerProvider_accepted": {
+      "ok": true,
+      "detail": "true"
+    },
+    "new_supervisorProvider_accepted": {
+      "ok": true,
+      "detail": "true"
+    },
+    "slots_payload_accessible": {
+      "ok": true,
+      "detail": "true"
+    },
+    "normalize_claude": {
+      "ok": true,
+      "detail": "claude"
+    },
+    "normalize_Claude": {
+      "ok": true,
+      "detail": "claude"
+    },
+    "normalize_CLAUDE": {
+      "ok": true,
+      "detail": "claude"
+    },
+    "normalize_opencode": {
+      "ok": true,
+      "detail": "opencode"
+    },
+    "normalize_OpenCode": {
+      "ok": true,
+      "detail": "opencode"
+    },
+    "normalize_mock": {
+      "ok": true,
+      "detail": "mock"
+    },
+    "normalize_codex": {
+      "ok": true,
+      "detail": "codex"
+    },
+    "normalize_Codex": {
+      "ok": true,
+      "detail": "codex"
+    }
+  }
+}

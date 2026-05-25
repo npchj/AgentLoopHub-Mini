@@ -1,0 +1,115 @@
+{
+  "test": "W072_no_fixed_cli_binding",
+  "timestamp": "2026-05-23T07:08:19.802Z",
+  "status": "PASSED",
+  "checks": {
+    "detected_providers": {
+      "ok": true,
+      "detail": "[\"claude\",\"opencode\",\"codex\",\"goose\",\"aider\",\"mock\"]"
+    },
+    "reviewer_can_select_claude": {
+      "ok": true,
+      "detail": "selectedCli=claude"
+    },
+    "reviewer_can_select_opencode": {
+      "ok": true,
+      "detail": "selectedCli=opencode"
+    },
+    "reviewer_can_select_codex": {
+      "ok": true,
+      "detail": "selectedCli=codex"
+    },
+    "reviewer_can_select_goose": {
+      "ok": true,
+      "detail": "selectedCli=goose"
+    },
+    "reviewer_can_select_aider": {
+      "ok": true,
+      "detail": "selectedCli=aider"
+    },
+    "reviewer_can_select_mock": {
+      "ok": true,
+      "detail": "selectedCli=mock"
+    },
+    "worker_can_select_claude": {
+      "ok": true,
+      "detail": "selectedCli=claude"
+    },
+    "worker_can_select_opencode": {
+      "ok": true,
+      "detail": "selectedCli=opencode"
+    },
+    "worker_can_select_codex": {
+      "ok": true,
+      "detail": "selectedCli=codex"
+    },
+    "worker_can_select_goose": {
+      "ok": true,
+      "detail": "selectedCli=goose"
+    },
+    "worker_can_select_aider": {
+      "ok": true,
+      "detail": "selectedCli=aider"
+    },
+    "worker_can_select_mock": {
+      "ok": true,
+      "detail": "selectedCli=mock"
+    },
+    "supervisor_can_select_claude": {
+      "ok": true,
+      "detail": "selectedCli=claude"
+    },
+    "supervisor_can_select_opencode": {
+      "ok": true,
+      "detail": "selectedCli=opencode"
+    },
+    "supervisor_can_select_codex": {
+      "ok": true,
+      "detail": "selectedCli=codex"
+    },
+    "supervisor_can_select_goose": {
+      "ok": true,
+      "detail": "selectedCli=goose"
+    },
+    "supervisor_can_select_aider": {
+      "ok": true,
+      "detail": "selectedCli=aider"
+    },
+    "supervisor_can_select_mock": {
+      "ok": true,
+      "detail": "selectedCli=mock"
+    },
+    "main_accepts_reviewerProvider_option": {
+      "ok": true,
+      "detail": "true"
+    },
+    "main_accepts_workerProvider_option": {
+      "ok": true,
+      "detail": "true"
+    },
+    "no_hardcoded_reviewer_claude": {
+      "ok": true,
+      "detail": "true"
+    },
+    "no_hardcoded_worker_opencode": {
+      "ok": true,
+      "detail": "true"
+    },
+    "providerDoctor_no_hardcoded_role_providers": {
+      "ok": true,
+      "detail": "true"
+    },
+    "html_has_reviewer_provider_select": {
+      "ok": true,
+      "detail": "true"
+    },
+    "html_has_worker_provider_select": {
+      "ok": true,
+      "detail": "true"
+    },
+    "html_has_supervisor_provider_select": {
+      "ok": true,
+      "detail": "true"
+    }
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "test": "W071_fix1_claude_builder_first_round_direct_display",
+  "timestamp": "2026-05-23T08:21:25.168Z",
+  "status": "PASSED",
+  "checks": {
+    "claude_available": {
+      "ok": true,
+      "detail": "path=C:\\Users\\SSJYLNPCHJ\\AppData\\Local\\Microsoft\\WinGet\\Links\\claude.exe oneShot=true"
+    },
+    "execution_mode_for_claude": {
+      "ok": true,
+      "detail": "oneshot_visible_stream (--print to terminal)"
+    },
+    "plannedRounds_is_null": {
+      "ok": true,
+      "detail": "true"
+    },
+    "watchdogSoftLimit_is_50": {
+      "ok": true,
+      "detail": "true"
+    },
+    "no_default_round2": {
+      "ok": true,
+      "detail": "plannedRounds=null watchdog=50"
+    },
+    "planning_done": {
+      "ok": true,
+      "detail": "phase=HUMAN_REQUIRED round=0"
+    },
+    "builder_stdout_chunks_received": {
+      "ok": true,
+      "detail": "1"
+    },
+    "builder_stdout_not_empty": {
+      "ok": true,
+      "detail": "true"
+    },
+    "builder_stdout_excerpt": {
+      "ok": true,
+      "detail": "Builder BLOCKED. The Auditor task was empty — no work items were specified for this round. The target directory is also empty (no existing project). result.json written with status=BLOCKED and the rea"
+    },
+    "builder_result_json_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "builder_result_status": {
+      "ok": true,
+      "detail": "BLOCKED"
+    },
+    "builder_result_files_changed": {
+      "ok": true,
+      "detail": "[]"
+    },
+    "progress_txt_exists": {
+      "ok": true,
+      "detail": "false"
+    },
+    "no_protocol_pollution": {
+      "ok": true,
+      "detail": "clean"
+    },
+    "display_contains_real_claude_output": {
+      "ok": true,
+      "detail": "true"
+    },
+    "display_not_empty_or_metadata_only": {
+      "ok": true,
+      "detail": "true"
+    }
+  }
+}

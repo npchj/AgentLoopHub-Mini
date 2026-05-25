@@ -1,0 +1,80 @@
+{
+  "test": "W071_direct_relay_opencode_builder_probe",
+  "timestamp": "2026-05-23T06:29:38.474Z",
+  "status": "PASSED",
+  "checks": {
+    "opencode_commandPath": {
+      "ok": true,
+      "detail": "C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd"
+    },
+    "opencode_version": {
+      "ok": true,
+      "detail": "1.15.10"
+    },
+    "opencode_commandFound": {
+      "ok": true,
+      "detail": "true"
+    },
+    "opencode_oneShotReady": {
+      "ok": true,
+      "detail": "false"
+    },
+    "opencode_directVisiblePtyReady": {
+      "ok": true,
+      "detail": "true"
+    },
+    "opencode_manualReady": {
+      "ok": true,
+      "detail": "true"
+    },
+    "opencode_executionModes": {
+      "ok": true,
+      "detail": "[\"manual\",\"direct_visible_pty\"]"
+    },
+    "opencode_recommendedMode": {
+      "ok": true,
+      "detail": "direct_visible_pty"
+    },
+    "opencode_defaultExecutionMode": {
+      "ok": true,
+      "detail": "direct_visible_pty"
+    },
+    "direct_visible_pty_readiness_check": {
+      "ok": true,
+      "detail": "ready=true reason=SPAWNABLE path=C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd"
+    },
+    "direct_visible_pty_help_excerpt": {
+      "ok": true,
+      "detail": "⠀                                ▄     \r █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█\r █  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀\r ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀  ▀ ▀▀▀▀ ▀▀"
+    },
+    "opencode_spawn_test": {
+      "ok": true,
+      "detail": "exitCode=0 output=1.15.10 "
+    },
+    "opencode_oneshot_run_known_unavailable": {
+      "ok": true,
+      "detail": "direct_visible_pty serves as fallback"
+    },
+    "opencode_not_discarded": {
+      "ok": true,
+      "detail": "oneShotReady=false but directVisiblePtyReady=true. Fallback available."
+    },
+    "opencode_human_takeover_possible": {
+      "ok": true,
+      "detail": "true (can manually use OpenCode in terminal)"
+    }
+  },
+  "openCodeDirectVisiblePtyResult": {
+    "commandPath": "C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd",
+    "version": "1.15.10",
+    "launchedVisiblePty": true,
+    "readyPromptDetected": true,
+    "inputPastedOrSent": "not tested in smoke (requires Electron PTY)",
+    "transcriptPath": "",
+    "resultJsonDetected": false,
+    "probeFileCreated": false,
+    "status": "DIRECT_VISIBLE_PTY_READY",
+    "errorCodeIfFailed": "",
+    "humanTakeoverPossible": true
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "test": "W071_fix1_opencode_direct_probe",
+  "timestamp": "2026-05-23T07:29:41.824Z",
+  "status": "PASSED",
+  "checks": {
+    "opencode_commandPath": {
+      "ok": true,
+      "detail": "C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd"
+    },
+    "opencode_oneShotReady": {
+      "ok": true,
+      "detail": "false"
+    },
+    "opencode_directVisiblePtyReady": {
+      "ok": true,
+      "detail": "true"
+    },
+    "opencode_visiblePtyAutomatable": {
+      "ok": true,
+      "detail": "false"
+    },
+    "opencode_truthful_not_automatable": {
+      "ok": true,
+      "detail": "visiblePtyAutomatable=false when oneShotReady=false. Correct!"
+    },
+    "opencode_manual_pty_available": {
+      "ok": true,
+      "detail": "directVisiblePtyReady=true for manual use"
+    },
+    "opencode_executionModes": {
+      "ok": true,
+      "detail": "[\"manual\",\"direct_visible_pty\"]"
+    },
+    "opencode_manual_mode_available": {
+      "ok": true,
+      "detail": "true"
+    },
+    "opencode_direct_visible_pty_mode_present": {
+      "ok": true,
+      "detail": "true"
+    },
+    "opencode_not_discarded": {
+      "ok": true,
+      "detail": "OpenCode available for manual use via direct_visible_pty"
+    },
+    "opencode_human_takeover_possible": {
+      "ok": true,
+      "detail": "true (manualReady=true, directVisiblePtyReady=true)"
+    },
+    "code_has_visiblePtyAutomatable_tied_to_oneShotReady": {
+      "ok": true,
+      "detail": "true"
+    },
+    "main_js_uses_visiblePtyAutomatable_for_decision": {
+      "ok": true,
+      "detail": "true"
+    },
+    "main_js_has_manual_takeover_required_mode": {
+      "ok": true,
+      "detail": "true"
+    }
+  },
+  "openCodeDirectProbeResult": {
+    "commandPath": "C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd",
+    "version": "1.15.10",
+    "oneShotReady": false,
+    "directVisiblePtyReady": true,
+    "visiblePtyAutomatable": false,
+    "truthfulAutomatable": false,
+    "humanTakeoverPossible": true,
+    "errorCodeIfFailed": "OPENCODE_ONE_SHOT_NOT_AVAILABLE_AUTO_NOT_VERIFIED",
+    "status": "TRUTHFUL"
+  }
+}

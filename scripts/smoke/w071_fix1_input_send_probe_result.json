@@ -1,0 +1,75 @@
+{
+  "test": "W071_fix1_direct_input_send_probe",
+  "timestamp": "2026-05-23T06:50:10.811Z",
+  "status": "PASSED",
+  "checks": {
+    "instruction_has_read_directive": {
+      "ok": true,
+      "detail": "true"
+    },
+    "instruction_includes_input_path": {
+      "ok": true,
+      "detail": "true"
+    },
+    "instruction_includes_result_path": {
+      "ok": true,
+      "detail": "true"
+    },
+    "instruction_includes_target_dir": {
+      "ok": true,
+      "detail": "true"
+    },
+    "instruction_has_stop_directive": {
+      "ok": true,
+      "detail": "true"
+    },
+    "instruction_is_multiline_structured": {
+      "ok": true,
+      "detail": "true"
+    },
+    "ready_patterns_for_opencode": {
+      "ok": true,
+      "detail": "true"
+    },
+    "ready_patterns_for_claude": {
+      "ok": true,
+      "detail": "true"
+    },
+    "ready_patterns_for_default": {
+      "ok": true,
+      "detail": "true"
+    },
+    "diagnostics_has_charsSent": {
+      "ok": true,
+      "detail": "true"
+    },
+    "diagnostics_has_sentAfterTimeout": {
+      "ok": true,
+      "detail": "true"
+    },
+    "error_code_input_send_failed": {
+      "ok": true,
+      "detail": "true"
+    },
+    "step_diagnostics_ready_detected": {
+      "ok": true,
+      "detail": "true"
+    },
+    "step_diagnostics_result_wait_ms": {
+      "ok": true,
+      "detail": "true"
+    },
+    "step_diagnostics_transcript_excerpt": {
+      "ok": true,
+      "detail": "true"
+    },
+    "error_code_result_missing_after_exit": {
+      "ok": true,
+      "detail": "true"
+    },
+    "error_code_result_timeout": {
+      "ok": true,
+      "detail": "true"
+    }
+  }
+}

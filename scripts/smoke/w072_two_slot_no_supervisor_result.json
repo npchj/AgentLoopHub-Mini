@@ -1,0 +1,107 @@
+{
+  "test": "W072_two_slot_no_supervisor",
+  "timestamp": "2026-05-23T07:08:19.707Z",
+  "status": "PASSED",
+  "checks": {
+    "slotRegistry_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "SLOT_IDS": {
+      "ok": true,
+      "detail": "[\"reviewer\",\"worker\",\"supervisor\"]"
+    },
+    "hasBothCoreSlots": {
+      "ok": true,
+      "detail": "true"
+    },
+    "hasSupervisorCli": {
+      "ok": true,
+      "detail": "false"
+    },
+    "isSupervisorOptional": {
+      "ok": true,
+      "detail": "true"
+    },
+    "supervisorOptional_true": {
+      "ok": true,
+      "detail": "true"
+    },
+    "bothCoreSlotsReady": {
+      "ok": true,
+      "detail": "true"
+    },
+    "supervisorConnected_false": {
+      "ok": true,
+      "detail": "false"
+    },
+    "legacy_auditor_to_reviewer": {
+      "ok": true,
+      "detail": "reviewer"
+    },
+    "legacy_builder_to_worker": {
+      "ok": true,
+      "detail": "worker"
+    },
+    "slot_to_legacy_reviewer": {
+      "ok": true,
+      "detail": "auditor"
+    },
+    "slot_to_legacy_worker": {
+      "ok": true,
+      "detail": "builder"
+    },
+    "reviewer_slot_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "worker_slot_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "reviewer_selectedCli": {
+      "ok": true,
+      "detail": "claude"
+    },
+    "worker_selectedCli": {
+      "ok": true,
+      "detail": "claude"
+    },
+    "worker_mode_auto_step": {
+      "ok": true,
+      "detail": "auto_step"
+    },
+    "worker_activeStepId": {
+      "ok": true,
+      "detail": "w072_step_001"
+    },
+    "worker_mode_human_takeover": {
+      "ok": true,
+      "detail": "human_takeover"
+    },
+    "worker_reset_mode_idle": {
+      "ok": true,
+      "detail": "idle"
+    },
+    "worker_reset_step_cleared": {
+      "ok": true,
+      "detail": "true"
+    },
+    "main_js_imports_slotRegistry": {
+      "ok": true,
+      "detail": "true"
+    },
+    "main_js_has_two_slot_log_message": {
+      "ok": true,
+      "detail": "true"
+    },
+    "main_js_supervisor_optional": {
+      "ok": true,
+      "detail": "true"
+    },
+    "main_js_uses_worker_reviewer_naming": {
+      "ok": true,
+      "detail": "true"
+    }
+  }
+}

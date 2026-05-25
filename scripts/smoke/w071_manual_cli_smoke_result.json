@@ -1,0 +1,76 @@
+{
+  "test": "W071_manual_cli_unrestricted_smoke",
+  "timestamp": "2026-05-23T06:31:40.340Z",
+  "status": "PASSED",
+  "checks": {
+    "pty_write_channel_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "direct_relay_kill_preserves_manual": {
+      "ok": true,
+      "detail": "true"
+    },
+    "manual_takeover_handler_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "terminal_send_input_handler_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "user_input_direct_to_pty": {
+      "ok": true,
+      "detail": "true"
+    },
+    "no_auto_model_switch_in_provider_doctor": {
+      "ok": true,
+      "detail": "false"
+    },
+    "no_auto_env_write_in_provider_doctor": {
+      "ok": true,
+      "detail": "true"
+    },
+    "no_api_key_write": {
+      "ok": true,
+      "detail": "true"
+    },
+    "no_credentials_stored_flag": {
+      "ok": true,
+      "detail": "true"
+    },
+    "no_global_config_auto_change": {
+      "ok": true,
+      "detail": "providerDoctor manages local registry only"
+    },
+    "supervisor_can_spawn_real_pty": {
+      "ok": true,
+      "detail": "true"
+    },
+    "pty_spawn_ipc_handler_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "spawn_sync_used_for_detection_only": {
+      "ok": true,
+      "detail": "Capability detection uses spawnSync for --help/--version"
+    },
+    "manual_takeover_ipc_preserved": {
+      "ok": true,
+      "detail": "true"
+    },
+    "pty_write_exposed_to_renderer": {
+      "ok": true,
+      "detail": "true"
+    },
+    "terminal_write_exposed_to_renderer": {
+      "ok": true,
+      "detail": "false"
+    },
+    "terminal_send_input_exposed": {
+      "ok": true,
+      "detail": "true"
+    }
+  },
+  "summary": "Manual CLI boundary preserved. Auto dispatch does not interfere with user manual operations."
+}

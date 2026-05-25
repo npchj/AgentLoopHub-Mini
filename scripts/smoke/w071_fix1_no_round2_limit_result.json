@@ -1,0 +1,23 @@
+{
+  "test": "W071_fix1_no_default_round2_limit",
+  "timestamp": "2026-05-24T18:15:13.685Z",
+  "status": "PASSED",
+  "checks": {
+    "plannedRounds_no_maxRounds_fallback": {
+      "ok": true,
+      "detail": "CLEAN: only uses options.plannedRounds"
+    },
+    "watchdogSoftLimit_no_maxRounds_fallback": {
+      "ok": true,
+      "detail": "CLEAN: only uses options.watchdogSoftLimit || 50"
+    },
+    "watchdogSoftLimit_defaults_to_50": {
+      "ok": true,
+      "detail": "true"
+    },
+    "createSchedulerState_watchdog_default": {
+      "ok": true,
+      "detail": "correct: 50"
+    }
+  }
+}

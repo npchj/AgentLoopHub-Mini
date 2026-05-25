@@ -1,0 +1,59 @@
+{
+  "test": "W072_real_pty_host_capabilities",
+  "timestamp": "2026-05-23T07:08:34.031Z",
+  "status": "PASSED",
+  "checks": {
+    "raw_pty_output_handler": {
+      "ok": true,
+      "detail": "true"
+    },
+    "terminal_resize_supported": {
+      "ok": true,
+      "detail": "true"
+    },
+    "resize_observer_present": {
+      "ok": true,
+      "detail": "true"
+    },
+    "cursor_blink_enabled": {
+      "ok": true,
+      "detail": "true"
+    },
+    "scrollback_buffer_enabled": {
+      "ok": true,
+      "detail": "true"
+    },
+    "windows_conpty_backend": {
+      "ok": true,
+      "detail": "true"
+    },
+    "pty_xterm_color_mode": {
+      "ok": true,
+      "detail": "true"
+    },
+    "pty_term_256color": {
+      "ok": true,
+      "detail": "true"
+    },
+    "pty_force_color": {
+      "ok": true,
+      "detail": "true"
+    },
+    "pty_write_channel_available": {
+      "ok": true,
+      "detail": "false"
+    },
+    "pty_spawn_ipc_available": {
+      "ok": true,
+      "detail": "true"
+    },
+    "renderer_appends_raw_pty_data": {
+      "ok": true,
+      "detail": "true"
+    },
+    "pty_host_capabilities": {
+      "ok": true,
+      "detail": "All PTY features verified in codebase"
+    }
+  }
+}

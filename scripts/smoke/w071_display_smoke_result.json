@@ -1,0 +1,103 @@
+{
+  "test": "W071_display_real_output_smoke",
+  "timestamp": "2026-05-24T16:42:21.986Z",
+  "status": "PASSED",
+  "checks": {
+    "main_js_readable": {
+      "ok": true,
+      "detail": "true"
+    },
+    "direct_display_format_present": {
+      "ok": true,
+      "detail": "true"
+    },
+    "sendStepHeader_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "sendStepEnd_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "renderer_js_readable": {
+      "ok": true,
+      "detail": "true"
+    },
+    "renderer_accepts_direct_messages": {
+      "ok": true,
+      "detail": "true"
+    },
+    "fileMailboxLoop_readable": {
+      "ok": true,
+      "detail": "true"
+    },
+    "writeTranscriptTxt_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "readTranscriptTxt_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "ptyManager_readable": {
+      "ok": true,
+      "detail": "true"
+    },
+    "spawnDirectRelayPty_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "sendDirectRelayInstruction_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "getDirectRelayTranscript_exists": {
+      "ok": true,
+      "detail": "true"
+    },
+    "direct_step_header_count_in_code": {
+      "ok": true,
+      "detail": "at least in code templates: 5 references"
+    },
+    "transcript_path_in_diagnostics": {
+      "ok": true,
+      "detail": "true"
+    },
+    "execution_mode_in_run_diagnostics": {
+      "ok": true,
+      "detail": "true"
+    },
+    "scheduler_uses_decideNextPhase": {
+      "ok": true,
+      "detail": "true"
+    },
+    "scheduler_reads_result_json_not_terminal": {
+      "ok": true,
+      "detail": "true"
+    },
+    "direct_output_chunks_count_in_main": {
+      "ok": true,
+      "detail": "template references: 36"
+    },
+    "direct_has_cwd_info": {
+      "ok": true,
+      "detail": "true"
+    },
+    "direct_has_input_info": {
+      "ok": true,
+      "detail": "true"
+    },
+    "direct_has_result_info": {
+      "ok": true,
+      "detail": "true"
+    },
+    "direct_display_not_started_finished_only": {
+      "ok": true,
+      "detail": "true (real CLI output streams via PTY onData between START and FINISHED)"
+    },
+    "short_instruction_builder_exists": {
+      "ok": true,
+      "detail": "true"
+    }
+  }
+}
