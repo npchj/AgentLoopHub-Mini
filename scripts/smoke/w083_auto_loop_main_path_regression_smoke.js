@@ -48,16 +48,20 @@ check('worker execution mode falls back to pty_prompt_resultfile',
   main.includes('else if (canUsePtyPromptResultFile(workerProviderId, workerCap))') &&
   main.includes("executionMode = 'pty_prompt_resultfile'"));
 
-check('reviewer planning and review use same PTY capability fallback',
-  main.includes("var planExecutionMode = canUsePtyPromptResultFile(reviewerProviderId, reviewerCap) ? 'pty_prompt_resultfile' : 'oneshot'") &&
-  main.includes("var revReviewMode = canUsePtyPromptResultFile(reviewerProviderId, reviewerCap) ? 'pty_prompt_resultfile' : 'oneshot'"));
+check('reviewer planning and review prefer Claude one-shot before PTY fallback',
+  main.includes('function selectReviewerExecutionMode(providerId, cap)') &&
+  main.includes("if (providerId === 'claude' && cap && cap.oneShotReady) return 'oneshot'") &&
+  main.includes("return canUsePtyPromptResultFile(providerId, cap) ? 'pty_prompt_resultfile' : 'oneshot'") &&
+  main.includes('var planExecutionMode = selectReviewerExecutionMode(reviewerProviderId, reviewerCap)') &&
+  main.includes('var revReviewMode = selectReviewerExecutionMode(reviewerProviderId, reviewerCap)'));
 
-check('legacy auto PTY spawn is explicit opt-in',
-  main.includes('options.autoSpawnLoopProviderPty === true') &&
-  main.includes('Legacy auto PTY spawn skipped'));
+check('legacy auto PTY spawn removed (task_02)',
+  !main.includes('autoSpawnLoopProviderPty') &&
+  !main.includes('options.autoSpawnLoopProviderPty === true') &&
+  !main.includes('Legacy auto PTY spawn skipped'));
 
 check('direct relay reuses existing provider PTY',
-  pty.includes("existing && existing.mode === 'PROVIDER_MODE' && existing.providerProcessRunning") &&
+  pty.includes("existing && (existing.mode === 'PROVIDER_MODE' || existing.mode === 'DIRECT_RELAY') && existing.providerProcessRunning && existingCwdMatches") &&
   pty.includes('return existing;'));
 
 check('direct relay instruction accepts provider mode',

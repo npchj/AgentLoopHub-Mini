@@ -98,32 +98,32 @@ async function main() {
 
   console.log('\n=== W049 REGRESSION SMOKE ===\n');
 
-  // === TEST 1: Three-panel independent layout ===
-  console.log('[1] Three-panel independent layout');
+  // === TEST 1: Three-slot independent layout ===
+  console.log('[1] Three-slot independent layout');
   const layout = await evaluate(`(() => {
-    const a = document.querySelector('[aria-label="Auditor CLI panel"]');
-    const s = document.querySelector('[aria-label="Supervisor CLI"]');
-    const b = document.querySelector('[aria-label="Builder CLI panel"]');
+    const a = document.querySelector('[aria-label="Reviewer slot panel"]');
+    const s = document.querySelector('[aria-label="Supervisor slot (optional)"]');
+    const b = document.querySelector('[aria-label="Worker slot panel"]');
     const aR = a?.getBoundingClientRect();
     const sR = s?.getBoundingClientRect();
     const bR = b?.getBoundingClientRect();
     return {
       auditorExists: !!a, supervisorExists: !!s, builderExists: !!b,
-      auditorTitle: document.querySelector('[aria-label="Auditor CLI panel"] h1')?.textContent,
-      supervisorTitle: document.querySelector('[aria-label="Supervisor CLI"] h1')?.textContent,
-      builderTitle: document.querySelector('[aria-label="Builder CLI panel"] h1')?.textContent,
+      auditorTitle: document.querySelector('[aria-label="Reviewer slot panel"] h1')?.textContent,
+      supervisorTitle: document.querySelector('[aria-label="Supervisor slot (optional)"] h1')?.textContent,
+      builderTitle: document.querySelector('[aria-label="Worker slot panel"] h1')?.textContent,
       auditorOver: aR && sR ? aR.right > sR.left + 3 : null,
       builderOver: bR && sR ? bR.left < sR.right - 3 : null
     };
   })()`);
-  check('Auditor panel exists', layout.auditorExists);
+  check('Reviewer panel exists', layout.auditorExists);
   check('Supervisor panel exists', layout.supervisorExists);
-  check('Builder panel exists', layout.builderExists);
-  check('Auditor title = Auditor CLI', layout.auditorTitle === 'Auditor CLI');
-  check('Supervisor title = Supervisor CLI', layout.supervisorTitle === 'Supervisor CLI');
-  check('Builder title = Builder CLI', layout.builderTitle === 'Builder CLI');
-  check('Auditor does NOT overlap Supervisor', !layout.auditorOver);
-  check('Builder does NOT overlap Supervisor', !layout.builderOver);
+  check('Worker panel exists', layout.builderExists);
+  check('Reviewer title = Reviewer (Slot)', layout.auditorTitle === 'Reviewer (Slot)');
+  check('Supervisor title = control console', layout.supervisorTitle === '\u63a7\u5236\u53f0');
+  check('Worker title = Worker (Slot)', layout.builderTitle === 'Worker (Slot)');
+  check('Reviewer does NOT overlap Supervisor', !layout.auditorOver);
+  check('Worker does NOT overlap Supervisor', !layout.builderOver);
 
   // === TEST 2: No Bidding Mode ===
   console.log('\n[2] No Bidding Mode regression');
@@ -143,7 +143,7 @@ async function main() {
     hasStage: !!document.getElementById('global-stage-id'),
     hasAudit: !!document.getElementById('global-audit-result'),
     hasFail: !!document.getElementById('global-fail-count'),
-    hasProgress: !!document.getElementById('global-progress'),
+    hasProgress: !!document.getElementById('global-progress-label'),
     hasLog: !!document.getElementById('global-log-status'),
     statusText: document.getElementById('global-status')?.textContent,
     roundText: document.getElementById('global-round-id')?.textContent
@@ -160,16 +160,16 @@ async function main() {
   // === TEST 4: Panel toolbars with provider selectors and badges ===
   console.log('\n[4] Panel toolbars (provider + badge)');
   const toolbars = await evaluate(`({
-    auditorHasProvider: !!document.querySelector('[aria-label="Auditor CLI panel"] #auditor-select'),
+    auditorHasProvider: !!document.querySelector('[aria-label="Reviewer slot panel"] #auditor-select'),
     auditorHasBadge: !!document.getElementById('auditor-status-badge'),
-    builderHasProvider: !!document.querySelector('[aria-label="Builder CLI panel"] #builder-select'),
+    builderHasProvider: !!document.querySelector('[aria-label="Worker slot panel"] #builder-select'),
     builderHasBadge: !!document.getElementById('builder-status-badge'),
     supervisorHasProvider: !!document.getElementById('supervisor-select')
   })`);
-  check('Auditor provider selector exists', toolbars.auditorHasProvider);
-  check('Auditor status badge exists', toolbars.auditorHasBadge);
-  check('Builder provider selector exists', toolbars.builderHasProvider);
-  check('Builder status badge exists', toolbars.builderHasBadge);
+  check('Reviewer provider selector exists', toolbars.auditorHasProvider);
+  check('Reviewer status badge exists', toolbars.auditorHasBadge);
+  check('Worker provider selector exists', toolbars.builderHasProvider);
+  check('Worker status badge exists', toolbars.builderHasBadge);
   check('Supervisor provider selector exists', toolbars.supervisorHasProvider);
 
   // === TEST 5: Panel session info (session ID, connection, line count, clear) ===

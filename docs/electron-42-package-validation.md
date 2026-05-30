@@ -3,7 +3,7 @@
 Window: AGENTLOOP-MINI-W010  
 Stage: AGENTLOOP-MINI-P6-S010  
 Stage name: ELECTRON-42-PACKAGE-MAKE-VALIDATION  
-Project directory: `C:\AgentLoopHub Mini`  
+Project directory: local workspace used for validation
 Validation date: 2026-05-19
 
 This stage validated Electron `42.1.0` packaging and maker output for AgentLoopHub Mini. It did not enable real Claude, Codex, OpenCode, Custom command execution, or infinite loop behavior.

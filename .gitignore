@@ -10,8 +10,10 @@ release/
 # Runtime state, logs, and local run artifacts
 workspace/
 .agentloophub/
+agentloophub_evidence/
 reports/
 backups/
+tasks/
 *.log
 *.tmp
 *.pid
@@ -19,6 +21,8 @@ backups/
 # Local machine/provider discovery
 provider_capabilities.json
 local_config.json
+.claude/
+.opencode/
 
 # Secrets and machine-local env files
 .env
@@ -34,3 +38,4 @@ id_rsa*
 Thumbs.db
 .vscode/
 .idea/
+.cache/

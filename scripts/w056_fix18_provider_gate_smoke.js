@@ -36,8 +36,8 @@ const reviewBlocked = providerGate.evaluateProviderGate({
   connectedRealProviderReady: false,
   manualAssistApproved: false
 });
-check('Unreviewed real provider explains review gate', !reviewBlocked.allowed && reviewBlocked.reason === 'REAL_PROVIDER_REVIEW_REQUIRED');
-check('Review gate has recovery path', Boolean(reviewBlocked.recoveryPath));
+check('Unreviewed real provider is scheduler-allowed', reviewBlocked.allowed && reviewBlocked.reason === 'REAL_PROVIDER_ALLOWED_AUTO_LAUNCH');
+check('Arm gate recovery path removed', !reviewBlocked.recoveryPath);
 
 const connected = providerGate.evaluateProviderGate({
   builderProvider: 'opencode',
@@ -48,7 +48,7 @@ const connected = providerGate.evaluateProviderGate({
   connectedRealProviderReady: true,
   manualAssistApproved: false
 });
-check('Connected prompt session bypasses permanent review block', connected.allowed && connected.reason === 'REAL_PROVIDER_CONNECTED_SESSION_ALLOWED');
+check('Connected prompt session is allowed without Real CLI arm', connected.allowed && connected.reason === 'REAL_PROVIDER_CONNECTED_SESSION_ALLOWED');
 
 const manual = providerGate.evaluateProviderGate({
   builderProvider: 'opencode',
@@ -59,7 +59,7 @@ const manual = providerGate.evaluateProviderGate({
   connectedRealProviderReady: false,
   manualAssistApproved: true
 });
-check('Manual assist can recover from review gate', manual.allowed && manual.reason === 'REAL_PROVIDER_MANUAL_ASSIST_ALLOWED');
+check('Manual assist remains allowed without Real CLI arm', manual.allowed && manual.reason === 'REAL_PROVIDER_MANUAL_ASSIST_ALLOWED');
 
 const providerBlocked = providerGate.evaluateProviderGate({
   builderProvider: 'opencode',
@@ -70,16 +70,28 @@ const providerBlocked = providerGate.evaluateProviderGate({
   connectedRealProviderReady: false,
   manualAssistApproved: false
 });
-check('Unavailable real provider is partial blocked, not pass', !providerBlocked.allowed && providerBlocked.reason === 'PARTIAL_PROVIDER_BLOCKED');
-check('PARTIAL_PROVIDER_BLOCKED maps to explicit status', providerGate.gateStatusFromReason(providerBlocked.reason) === 'PARTIAL_PROVIDER_BLOCKED');
+check('Unarmed real provider is scheduler-allowed', providerBlocked.allowed && providerBlocked.reason === 'REAL_PROVIDER_ALLOWED_AUTO_LAUNCH');
+check('Auto-launch maps to explicit status', providerGate.gateStatusFromReason(providerBlocked.reason) === 'REAL_PROVIDER_ALLOWED_AUTO_LAUNCH');
+
+const armedProvider = providerGate.evaluateProviderGate({
+  builderProvider: 'opencode',
+  auditorProvider: 'mock',
+  supervisorProvider: 'mock',
+  nextPromptReviewed: true,
+  realCliIntegrationEnabled: true,
+  realCliArmState: 'ARMED',
+  connectedRealProviderReady: false,
+  manualAssistApproved: false
+});
+check('Armed real provider can auto-launch', armedProvider.allowed && armedProvider.reason === 'REAL_PROVIDER_ALLOWED_AUTO_LAUNCH');
 
 const main = read('electron/main.js');
 const renderer = read('src/renderer.js');
 check('Main writes recovery path to state', main.includes('provider_gate_recovery_path'));
 check('Main exposes manualTakeover recovery', main.includes('manualTakeoverLoop') && main.includes('manual_assist_approved'));
 check('Renderer shows provider recovery path', renderer.includes('provider_gate_recovery_path'));
-check('Run path marks unavailable provider honestly', main.includes('PARTIAL_PROVIDER_BLOCKED') && main.includes('partialProviderBlocked: true'));
-check('No gate path enables real_cli_integration automatically', !/real_cli_integration_enabled\s*:\s*true/.test(main + renderer));
+check('Run path marks unavailable provider honestly', main.includes('PROVIDER_UNAVAILABLE') && main.includes('provider_unavailable_loopstart_'));
+check('Scheduler path can mark real_cli_integration automatically', /real_cli_integration_enabled\s*:\s*true/.test(main + renderer));
 
 console.log(`\nTOTAL=${passed + failed} PASS=${passed} FAIL=${failed}`);
 if (failed > 0) process.exit(1);

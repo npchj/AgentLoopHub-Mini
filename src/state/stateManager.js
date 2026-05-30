@@ -132,7 +132,25 @@ const defaultState = {
   selected_auditor_provider: 'mock',
   selected_supervisor_provider: 'mock',
   real_provider_selected: false,
-  real_cli_integration_enabled: true,
+  real_cli_integration_enabled: false,
+  real_cli_manual_arm_state: 'DISARMED',
+  real_cli_spawn_allowed: false,
+  real_cli_dry_run_only: true,
+  real_cli_arm_id: '',
+  real_cli_arm_run_id: '',
+  real_cli_arm_provider_signature: '',
+  real_cli_arm_target_dir: '',
+  real_cli_arm_expires_at: '',
+  real_cli_armed_at: '',
+  real_cli_revoked_at: '',
+  real_cli_arm_reason: '',
+  real_cli_arm_process_session_id: '',
+  real_cli_started: false,
+  node_pty_started: false,
+  real_cli_last_started_at: '',
+  real_cli_last_provider: '',
+  real_cli_last_role: '',
+  real_cli_last_spawn_error: '',
   last_gate_result: 'MOCK_ALLOWED',
   gate_status: 'MOCK_ALLOWED',
   last_gate_checked_at: '',
@@ -176,7 +194,9 @@ const defaultState = {
   previous_auditor_sessions_destroyed: false,
   previous_supervisor_sessions_destroyed: false,
   input_contract_valid: true,
-  session_lifecycle_audit_written: false
+  session_lifecycle_audit_written: false,
+  accumulated_runtime_ms: 0,
+  last_run_unfinished: false
 };
 
 function ensureWorkspace() {
@@ -192,6 +212,7 @@ function isProviderGateBlockedState(state = {}) {
   const activeRun = Boolean(state.activeRunId || state.activeRunDir || state.activeRunName || loopState.runId || loopState.activeRunId);
   const providerGateReason = reason.includes('PROVIDER_GATE') ||
     reason.includes('PARTIAL_PROVIDER_BLOCKED') ||
+    reason.includes('REAL_CLI') ||
     reason.includes('REAL_PROVIDER') ||
     state.provider_gate_allowed === false;
   return !activeRun &&
@@ -270,6 +291,7 @@ function mergeStateDefaults(state = {}) {
     },
     displayedLoopState: {
       ...defaultState.displayedLoopState,
+      ...(state.loopState || {}),
       ...(state.displayedLoopState || {})
     }
   };
@@ -295,8 +317,18 @@ function writeState(nextState) {
   return cleanState;
 }
 
+var _stateLock = false;
 function updateState(patch) {
-  return writeState({ ...readState(), ...patch });
+  if (_stateLock) {
+    console.warn('[stateManager] updateState called re-entrantly; patch dropped:', Object.keys(patch || {}).join(','));
+    return readState();
+  }
+  _stateLock = true;
+  try {
+    return writeState({ ...readState(), ...patch });
+  } finally {
+    _stateLock = false;
+  }
 }
 
 function resetState() {

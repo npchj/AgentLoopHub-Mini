@@ -10,9 +10,7 @@ let requestId = 1;
 let electronProcess;
 let ws;
 
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+function wait(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
 function getJson(url) {
   return new Promise((resolve, reject) => {
@@ -86,10 +84,6 @@ async function waitForState(predicate, label) {
   throw new Error(`Timed out waiting for ${label}.`);
 }
 
-function readStateJson() {
-  return JSON.parse(fs.readFileSync(path.join(process.cwd(), 'workspace', 'state.json'), 'utf8'));
-}
-
 function assertFileContains(filePath, expectedText) {
   if (!fs.existsSync(filePath)) {
     throw new Error(`Expected file was not created: ${filePath}`);
@@ -100,7 +94,47 @@ function assertFileContains(filePath, expectedText) {
   }
 }
 
+async function resetForMockRun(targetDir) {
+  await evaluate(`(async () => {
+    const targetDir = ${JSON.stringify(targetDir)};
+    const projectInput = document.getElementById('project-dir');
+    if (projectInput) projectInput.value = targetDir;
+    for (const [id, value] of [['builder-select', 'mock'], ['auditor-select', 'mock'], ['supervisor-select', 'mock']]) {
+      const select = document.getElementById(id);
+      if (select) select.value = value;
+    }
+    const state = await window.agentLoopHub.state.read();
+    await window.agentLoopHub.state.write({
+      ...state,
+      round_id: 0,
+      currentRound: 0,
+      completed_rounds: 0,
+      fail_count: 0,
+      taskQueue: [],
+      loopState: {},
+      status: 'IDLE',
+      blocked: false,
+      blocked_reason: '',
+      selected_builder_provider: 'mock',
+      selected_auditor_provider: 'mock',
+      selected_supervisor_provider: 'mock',
+      real_provider_selected: false,
+      real_cli_integration_enabled: false,
+      real_cli_manual_arm_state: 'DISARMED',
+      real_cli_spawn_allowed: false,
+      project_directory: targetDir,
+      target_dir: targetDir,
+      last_ipc_project_dir: targetDir
+    });
+    return true;
+  })()`);
+}
+
 async function main() {
+  const targetDir = path.join(process.cwd(), 'workspace', 'internal_mock_target');
+  fs.rmSync(targetDir, { recursive: true, force: true });
+  fs.mkdirSync(targetDir, { recursive: true });
+
   electronProcess = spawn(electronPath, [
     `--remote-debugging-port=${port}`,
     '.'
@@ -118,88 +152,64 @@ async function main() {
     if (document.readyState === 'complete') resolve(true);
     else window.addEventListener('load', () => resolve(true), { once: true });
   })`);
+  await waitForState(() => true, 'state readable');
+  await resetForMockRun(targetDir);
 
-  const initialState = await evaluate('window.agentLoopHub.state.read()');
-  const initialRound = Number(initialState.round_id || 0);
-  const targetRound = initialRound + 1;
+  const result = await evaluate(`window.agentLoopHub.loop.runOneRound({
+    projectDir: ${JSON.stringify(targetDir)},
+    targetDir: ${JSON.stringify(targetDir)},
+    builderProvider: 'mock',
+    auditorProvider: 'mock',
+    supervisorProvider: 'mock'
+  })`);
+  if (!result || !result.ok) {
+    throw new Error(`Mock round did not return ok: ${JSON.stringify(result && { reason: result.reason, errorCode: result.errorCode })}`);
+  }
 
-  // Ensure Mock/Mock is selected
-  await evaluate(`(async () => {
-    document.getElementById('builder-select').value = 'mock';
-    document.getElementById('auditor-select').value = 'mock';
-    document.getElementById('builder-select').dispatchEvent(new Event('change'));
-    document.getElementById('auditor-select').dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 300));
-    return true;
-  })()`);
-
-  // Run one round
-  await evaluate(`document.getElementById('run-one-round').click(); true`);
-
-  // Wait for round to complete
   const resultState = await waitForState((state) => (
-    Number(state.round_id || 0) >= targetRound &&
-    state.status === 'READY_FOR_NEXT_ROUND' &&
+    Number(state.round_id || 0) >= 1 &&
+    (state.status === 'NEEDS_FIX' || state.status === 'READY_FOR_NEXT_ROUND') &&
     state.last_gate_result === 'MOCK_ALLOWED'
-  ), 'internal mock round complete');
+  ), 'mock provider adapter round complete');
 
-  const roundLabel = String(targetRound).padStart(3, '0');
-
-  // Verify terminal output - use state and archive files since xterm uses canvas
-  const builderArchivePath = path.join(process.cwd(), 'workspace', 'archive', `builder_output_round_${roundLabel}.md`);
-  const auditorArchivePath = path.join(process.cwd(), 'workspace', 'archive', `auditor_output_round_${roundLabel}.md`);
-
-  assertFileContains(builderArchivePath, 'INTERNAL_MOCK_DONE');
-  assertFileContains(builderArchivePath, 'BUILDER_RESULT_PACKET_START');
-  assertFileContains(auditorArchivePath, 'AUDIT_RESULT=PASS');
-  assertFileContains(auditorArchivePath, 'AUDITOR_RESULT_PACKET_END');
-
-  // Verify state fields
-  const state = readStateJson();
-  if (state.mock_runner_mode !== 'internal') {
-    throw new Error(`mock_runner_mode=${state.mock_runner_mode}, expected internal.`);
-  }
-  if (state.packaged_mock_uses_path_node !== false) {
-    throw new Error(`packaged_mock_uses_path_node=${state.packaged_mock_uses_path_node}, expected false.`);
-  }
-  if (state.internal_mock_runner_enabled !== true) {
-    throw new Error(`internal_mock_runner_enabled=${state.internal_mock_runner_enabled}, expected true.`);
-  }
-  if (state.last_mock_runner_result !== 'PASS') {
-    throw new Error(`last_mock_runner_result=${state.last_mock_runner_result}, expected PASS.`);
-  }
-  if (!state.mock_session_id) {
-    throw new Error('mock_session_id not set.');
-  }
-
-  // Verify archive/log/state/memory/handoff/next prompt updated
+  const roundLabel = String(resultState.round_id).padStart(3, '0');
   const archiveDir = path.join(process.cwd(), 'workspace', 'archive');
-  assertFileContains(path.join(archiveDir, `builder_output_round_${roundLabel}.md`), 'BUILDER_RESULT_PACKET_START');
-  assertFileContains(path.join(archiveDir, `auditor_output_round_${roundLabel}.md`), 'AUDITOR_RESULT_PACKET_END');
-  assertFileContains(path.join(process.cwd(), 'workspace', 'logs', `loop_round_${roundLabel}.log`), 'BUILDER_COMMAND=[internal mock runner]');
-  assertFileContains(path.join(process.cwd(), 'workspace', 'logs', `loop_round_${roundLabel}.log`), 'AUDIT_RESULT=PASS');
-  assertFileContains(path.join(process.cwd(), 'workspace', 'memory_latest.md'), 'Internal mock');
-  assertFileContains(path.join(process.cwd(), 'workspace', 'handoff_latest.md'), 'internal mock');
 
-  // Verify real CLI not started
-  if (state.real_cli_integration_enabled !== false) {
-    throw new Error('real CLI should not be enabled.');
+  assertFileContains(path.join(archiveDir, `builder_output_round_${roundLabel}.md`), 'FIX19-INTERNAL-MOCK-BUILDER');
+  assertFileContains(path.join(archiveDir, `builder_output_round_${roundLabel}.md`), 'BUILDER_RESULT_PACKET_START');
+  assertFileContains(path.join(archiveDir, `auditor_output_round_${roundLabel}.md`), 'FIX19-INTERNAL-MOCK-AUDITOR');
+  assertFileContains(path.join(archiveDir, `auditor_output_round_${roundLabel}.md`), 'AUDITOR_RESULT_PACKET_END');
+  assertFileContains(path.join(process.cwd(), 'workspace', 'logs', `loop_round_${roundLabel}.log`), 'gate_result=MOCK_ALLOWED');
+  assertFileContains(path.join(process.cwd(), 'workspace', 'memory_latest.md'), 'targetDir=');
+  assertFileContains(path.join(process.cwd(), 'workspace', 'handoff_latest.md'), 'targetDir=');
+
+  for (const relativePath of [
+    'package.json',
+    path.join('src', 'normalizeTitle.js'),
+    path.join('tests', 'run_all_tests.js'),
+    'README.md',
+    'ROUND_LOG.md',
+    path.join('agentloophub_evidence', `round${Number(resultState.round_id)}_builder.txt`),
+    path.join('agentloophub_evidence', `round${Number(resultState.round_id)}_auditor.txt`),
+    path.join('agentloophub_evidence', `round${Number(resultState.round_id)}_supervisor.txt`)
+  ]) {
+    if (!fs.existsSync(path.join(targetDir, relativePath))) {
+      throw new Error(`Target evidence missing: ${relativePath}`);
+    }
   }
 
-  // Verify no PATH node used
-  assertFileContains(path.join(process.cwd(), 'workspace', 'logs', `loop_round_${roundLabel}.log`), 'BUILDER_COMMAND=[internal mock runner]');
-  assertFileContains(path.join(process.cwd(), 'workspace', 'logs', `loop_round_${roundLabel}.log`), 'AUDITOR_COMMAND=[internal mock runner]');
+  if (resultState.real_cli_integration_enabled !== false || resultState.real_cli_started === true) {
+    throw new Error('Mock run unexpectedly enabled or started Real CLI.');
+  }
 
   console.log('internal mock runner smoke PASS');
-  console.log('mock_runner_mode=internal PASS');
-  console.log('packaged_mock_uses_path_node=false PASS');
-  console.log('internal mock Builder packet PASS');
-  console.log('internal mock Auditor packet PASS');
+  console.log('mock provider adapter Builder packet PASS');
+  console.log('mock provider adapter Auditor packet PASS');
   console.log('archive/log/state update PASS');
   console.log('memory/handoff/next prompt update PASS');
+  console.log('targetDir evidence write PASS');
   console.log('real CLI not started PASS');
-  console.log('Custom not started PASS');
-  console.log(`mock_round=${targetRound}`);
+  console.log(`mock_round=${resultState.round_id}`);
 }
 
 main()

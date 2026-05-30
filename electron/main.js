@@ -5,6 +5,7 @@ const stateManager = require('../src/state/stateManager');
 const workspaceFiles = require('../src/state/workspaceFiles');
 const archiveIndexManager = require('../src/loop/archiveIndex');
 const providerGate = require('../src/loop/providerGate');
+const manualArmGate = require('../src/loop/manualArmGate');
 const blockedController = require('../src/loop/blockedController');
 const internalMockRunner = require('../src/loop/internalMockRunner');
 const sessionLifecycle = require('../src/loop/sessionLifecycle');
@@ -50,6 +51,16 @@ try {
 } catch (error) {
   console.warn('node-pty is unavailable. Install dependencies or rebuild native modules.', error.message);
 }
+
+const lifecycleManager = (function() {
+  var lm = require('./modules/lifecycleManager').createLifecycleManager({
+    ptyManager: ptyManager,
+    stateManager: stateManager,
+    fix19TargetEvidence: fix19TargetEvidence,
+    appRootDir: function() { return app.isPackaged ? path.dirname(process.execPath) : path.join(__dirname, '..'); }
+  });
+  return lm;
+})();
 
 const terminals = new Map();
 const outputBuffers = {
@@ -333,47 +344,6 @@ function startTerminal(event, role, command) {
   return { ok: true, role: normalizeRole(role), pid: child.pid };
 }
 
-// Auto-start provider PTY for loop orchestrator (fresh context per round)
-function autoSpawnLoopProviderPty(role, providerId, targetDir) {
-  const safeRole = normalizeRole(role);
-  const normalizedProvider = providerDoctor.normalizeProviderId(providerId);
-  if (normalizedProvider === 'mock') return null;
-
-  // Kill existing PTY for fresh context
-  stopTerminal(safeRole);
-  ptyManager.killSession(safeRole);
-
-  const detected = ptyManager.detectCli(normalizedProvider);
-  if (!detected || !detected.available) {
-    console.warn(`[autoPty] ${normalizedProvider} not available for ${safeRole}`);
-    return null;
-  }
-
-  const resolved = ptyManager.resolveProviderExecutable(normalizedProvider, detected.path);
-  if (!resolved || !resolved.execPath) {
-    console.warn(`[autoPty] cannot resolve executable for ${normalizedProvider}`);
-    return null;
-  }
-
-  const cwd = fix19TargetEvidence.normalizeTargetDir(targetDir) || appRootDir();
-  const session = ptyManager.spawnProviderPty(safeRole, cwd, normalizedProvider, resolved, { cols: 90, rows: 28 });
-  resetTerminalBuffer(safeRole);
-
-  const mainWindow = BrowserWindow.getAllWindows()[0];
-  if (mainWindow) {
-    ptyManager.onData(safeRole, function(data) {
-      mainWindow.webContents.send('pty:data', safeRole, data);
-      outputBuffers[safeRole] += data;
-    });
-    ptyManager.onExit(safeRole, function(result) {
-      mainWindow.webContents.send('pty:exit', safeRole, result);
-    });
-    ptyManager.sendInitCommands(safeRole);
-  }
-
-  return session;
-}
-
 function syncAllTerminalsToTargetDir(targetDir) {
   const cwd = fix19TargetEvidence.normalizeTargetDir(targetDir);
   if (!cwd) return;
@@ -412,6 +382,62 @@ const loopRuntimeControl = {
   activeRunId: '',
   lastCheckpointPath: ''
 };
+
+const checkpointManager = require('./modules/checkpointManager').createCheckpointManager({
+  stateManager: stateManager,
+  fix19TargetEvidence: fix19TargetEvidence,
+  loopRuntimeControl: loopRuntimeControl,
+  writeTextFile: writeTextFile,
+  nowIso: nowIso
+});
+
+const loopScheduler = require('./modules/loopScheduler').createLoopScheduler({
+  loopRuntimeControl: loopRuntimeControl,
+  stateManager: stateManager,
+  resolveLoopTargetDir: resolveLoopTargetDir,
+  providerDoctor: providerDoctor,
+  nowIso: nowIso,
+  providerGate: providerGate,
+  providerScopeFromIds: providerScopeFromIds,
+  getRealCliArmStateForGate: getRealCliArmStateForGate,
+  selectedRealProvidersReady: selectedRealProvidersReady,
+  uiEventLog: uiEventLog,
+  writeTextFile: writeTextFile,
+  safeTimestamp: safeTimestamp,
+  gateLogLines: gateLogLines,
+  projectRelative: projectRelative,
+  updateGateState: updateGateState,
+  fileMailboxLoop: fileMailboxLoop,
+  fix19TargetEvidence: fix19TargetEvidence,
+  autoExecutionGuard: autoExecutionGuard,
+  writeAppStateWithMonitor: writeAppStateWithMonitor,
+  schedulerRealCliPatch: schedulerRealCliPatch,
+  slotRegistry: slotRegistry,
+  updateLoopState: updateLoopState,
+  writeLoopCheckpoint: writeLoopCheckpoint,
+  appRootDir: appRootDir,
+  providerExecutor: null,
+  runPtyPromptResultFileStep: runPtyPromptResultFileStep,
+  runDirectRelayStep: runDirectRelayStep,
+  runOneShotProviderTask: runOneShotProviderTask,
+  sendSlotStepStart: sendSlotStepStart,
+  sendSlotStatus: sendSlotStatus,
+  sendSlotResultIngested: sendSlotResultIngested,
+  sendSlotDispatchNext: sendSlotDispatchNext,
+  sendSlotDone: sendSlotDone,
+  sendStepHeader: sendStepHeader,
+  sendStepEnd: sendStepEnd,
+  writeRoleIoLog: writeRoleIoLog,
+  writeProviderOutputLogs: writeProviderOutputLogs,
+  sessionLifecycle: sessionLifecycle,
+  internalMockRunner: internalMockRunner,
+  manualArmGate: manualArmGate,
+  blockedController: blockedController,
+  runLifecycle: runLifecycle,
+  packetParser: { parseBuilderPacket: parseBuilderPacket, parseAuditorPacket: parseAuditorPacket, parseSupervisorDecision: parseSupervisorDecision, isPacketComplete: isPacketComplete },
+  providerAdapter: providerAdapter,
+  ptyManager: ptyManager
+});
 
 const LOOP_PHASE_PROGRESS = {
   // W067 phases
@@ -536,6 +562,26 @@ function startSupervisorMonitorTimer(minutes, reason = 'loop_running') {
       intervalMinutes,
       appliesTo: ['builder', 'auditor']
     });
+    // 执行实际巡检：检查 builder/auditor watchdog 状态
+    ['builder', 'auditor'].forEach(function(role) {
+      var wd = ptyManager.watchdogCheck(role);
+      if (!wd.ok) {
+        logSupervisorMonitor('monitor.watchdog_alert', {
+          role: role,
+          action: wd.action,
+          reason: wd.reason || '',
+          intervalMinutes: intervalMinutes
+        });
+        try {
+          var win = BrowserWindow.getAllWindows()[0];
+          if (win && !win.isDestroyed()) {
+            win.webContents.send('terminal:data', 'supervisor',
+              '[MONITOR] ' + role.toUpperCase() + ' watchdog: ' + (wd.action || 'unknown') +
+              (wd.reason ? ' (' + wd.reason + ')' : '') + '\r\n');
+          }
+        } catch (_) {}
+      }
+    });
   }, intervalMs);
   supervisorMonitorTimerIntervalMinutes = intervalMinutes;
   if (supervisorMonitorTimer.unref) supervisorMonitorTimer.unref();
@@ -562,9 +608,14 @@ function projectRelative(filePath) {
   return path.relative(path.join(__dirname, '..'), filePath).replace(/\\/g, '/');
 }
 
-function resolveLoopTargetDir(options = {}, state = stateManager.readState()) {
-  const candidate = options.targetDir || options.projectDir || state.project_directory || state.target_dir || state.loopState && state.loopState.targetDir || '';
-  return fix19TargetEvidence.normalizeTargetDir(candidate);
+function projectAbsolute(relativePath) {
+  if (!relativePath) return '';
+  if (path.isAbsolute(relativePath)) return relativePath;
+  return path.join(path.join(__dirname, '..'), relativePath);
+}
+
+function resolveLoopTargetDir(options, state) {
+  return lifecycleManager.resolveLoopTargetDir(options, state);
 }
 
 function targetDirDisplay(targetDir) {
@@ -573,6 +624,45 @@ function targetDirDisplay(targetDir) {
 
 function safeTimestamp(timestamp) {
   return timestamp.replace(/[:.]/g, '-');
+}
+
+function providerScopeFromIds(builderProvider, auditorProvider, supervisorProvider) {
+  return manualArmGate.normalizeProviders({
+    builder: builderProvider || 'mock',
+    auditor: auditorProvider || 'mock',
+    supervisor: supervisorProvider || 'mock'
+  });
+}
+
+function armRunIdForState(state = {}) {
+  return state.real_cli_arm_run_id || state.activeRunId || `arm-${Date.now().toString(36)}`;
+}
+
+function getRealCliArmStateForGate(currentState = {}, providers = {}, targetDir = '', runId = '') {
+  return manualArmGate.getArmState({
+    workspaceDir: stateManager.workspaceDir,
+    providers,
+    targetDir: targetDir || currentState.target_dir || currentState.project_directory || '',
+    runId: runId || currentState.real_cli_arm_run_id || ''
+  });
+}
+
+function syncRealCliArmPatch(armState) {
+  return manualArmGate.buildStatePatch(armState || manualArmGate.getArmState({ workspaceDir: stateManager.workspaceDir }));
+}
+
+function schedulerRealCliPatch(armState, gateDecision = {}) {
+  const patch = syncRealCliArmPatch(armState);
+  if (gateDecision.realProviderSelected && gateDecision.realCliStartupAllowed) {
+    return Object.assign({}, patch, {
+      real_cli_integration_enabled: true,
+      real_cli_spawn_allowed: true,
+      real_cli_dry_run_only: false,
+      real_cli_arm_expires_at: '',
+      real_cli_arm_reason: patch.real_cli_arm_reason || 'REAL_CLI_ARM_COMPAT_ONLY'
+    });
+  }
+  return patch;
 }
 
 function gateLogLines({
@@ -593,6 +683,8 @@ function gateLogLines({
     `next_prompt_reviewed=${Boolean(nextPromptReviewed)}`,
     `real_provider_selected=${Boolean(gateDecision.realProviderSelected)}`,
     `real_cli_integration_enabled=${Boolean(realCliIntegrationEnabled)}`,
+    `real_cli_arm_state=${gateDecision.realCliArmState || '-'}`,
+    `real_cli_arm_expires_at=${gateDecision.realCliArmExpiresAt || '-'}`,
     `gate_result=${gateDecision.reason}`,
     `gate_status=${providerGate.gateStatusFromReason(gateDecision.reason)}`,
     `attempted_real_provider=${Boolean(gateDecision.realProviderSelected)}`,
@@ -673,13 +765,23 @@ function updateGateState({
   blockedReason = '',
   targetDir = ''
 }) {
-  const realCliIntegrationEnabled = Boolean(currentState && currentState.real_cli_integration_enabled);
+  const armState = gateDecision.armStateSnapshot || getRealCliArmStateForGate(
+    currentState,
+    providerScopeFromIds(builderProvider, auditorProvider, supervisorProvider),
+    targetDir,
+    currentState.real_cli_arm_run_id || ''
+  );
+  const armPatch = schedulerRealCliPatch(armState, gateDecision);
+  const realCliIntegrationEnabled = Boolean(gateDecision.realCliStartupAllowed);
   const gatePatch = {
+    ...armPatch,
     selected_builder_provider: builderProvider,
     selected_auditor_provider: auditorProvider,
     selected_supervisor_provider: supervisorProvider || currentState.selected_supervisor_provider || 'mock',
     real_provider_selected: Boolean(gateDecision.realProviderSelected),
     real_cli_integration_enabled: realCliIntegrationEnabled,
+    real_cli_spawn_allowed: Boolean(gateDecision.realCliStartupAllowed),
+    real_cli_dry_run_only: !Boolean(gateDecision.realCliStartupAllowed),
     last_gate_result: gateDecision.reason,
     gate_status: providerGate.gateStatusFromReason(gateDecision.reason),
     last_gate_checked_at: timestamp,
@@ -801,14 +903,15 @@ function phaseProgress(roundId, maxRounds, phase) {
 }
 
 function semanticLoopStatus(status, phase, extended) {
-  if (status === 'FINISHED' || status === 'DONE' || phase === 'DONE') return 'COMPLETED';
-  if (status === 'BLOCKED' || phase === 'BLOCKED') return 'BLOCKED';
-  if (status === 'HUMAN_REQUIRED' || phase === 'HUMAN_REQUIRED') return 'NEEDS_REVIEW';
-  if (phase === 'PLANNING' || phase === 'WAIT_PLAN_RESULT') return 'PLANNING';
-  if (phase === 'AUDITOR_REVIEW' || phase === 'WAIT_AUDIT_RESULT') return 'REVIEWING';
-  if (phase === 'VERIFICATION_REVIEW' || phase === 'VERIFYING') return 'VERIFYING';
+  var p = String(phase || '');
+  if (status === 'FINISHED' || status === 'DONE' || p === 'DONE') return 'COMPLETED';
+  if (status === 'BLOCKED' || p === 'BLOCKED') return 'BLOCKED';
+  if (status === 'HUMAN_REQUIRED' || p === 'HUMAN_REQUIRED') return 'NEEDS_REVIEW';
+  if (p === 'PLANNING' || p.indexOf('PLANNING') === 0 || p === 'WAIT_PLAN_RESULT') return 'PLANNING';
+  if (p === 'AUDITOR_REVIEW' || p.indexOf('AUDITOR_REVIEWING') === 0 || p === 'WAIT_AUDIT_RESULT') return 'REVIEWING';
+  if (p === 'VERIFICATION_REVIEW' || p === 'VERIFYING') return 'VERIFYING';
   if (extended) return 'EXTENDED';
-  if (phase === 'BUILDER_ROUND' || phase === 'WAIT_BUILDER_RESULT' || phase === 'NEXT_ROUND') return 'EXECUTING_STEP';
+  if (p === 'BUILDER_ROUND' || p.indexOf('BUILDER_EXECUTING') === 0 || p === 'WAIT_BUILDER_RESULT' || p === 'NEXT_ROUND') return 'EXECUTING_STEP';
   return String(status || 'IDLE').toUpperCase();
 }
 
@@ -875,6 +978,7 @@ function loopStatePatch({
   return {
     loopStatus: String(nextLoopState.status || '').toLowerCase(),
     loopState: nextLoopState,
+    displayedLoopState: nextLoopState,
     target_dir: resolvedTargetDir,
     project_directory: resolvedTargetDir || current.project_directory || '',
     currentRound,
@@ -1759,7 +1863,7 @@ function resolveHandoffArtifacts(builderPacket, auditorPacket, roundId, roundLab
     '',
     '## 禁止事项',
     '',
-    '- 不接入真实 Claude / Codex / OpenCode。',
+    '- 不要由 Builder 自行启动或切换 Claude / Codex / OpenCode；CLI 执行由 AgentLoopHub 调度器控制。',
     '- 不修改全局配置、PATH、系统环境、shell profile、MCP 全局配置或注册表。',
     '- 不读取、保存或上传 API Key、token、Cookie、密码。',
     '- 不上传远程仓库，不发布 npm / PyPI / Docker / Release。',
@@ -1882,282 +1986,13 @@ function parseAuditorPlanning(output) {
 
 // ---- Auditor First Planning Phase ----
 async function runAuditorPlanningPhase(event, options) {
-  const targetDir = resolveLoopTargetDir(options, stateManager.readState());
-  if (!targetDir || !fs.existsSync(targetDir)) {
-    return { ok: false, blocked: true, reason: 'TARGET_DIR_MISSING' };
-  }
-
-  const currentState = stateManager.readState();
-  const planText = currentState.total_prompt || currentState.project_plan || '';
-  const decompText = currentState.decompose_prompt || '';
-  const sender = event && event.sender;
-  const runId = options.runId || 'run-' + Date.now().toString(36);
-
-  if (!ptyManager.isRunning('auditor')) {
-    updateLoopState({ status: 'HUMAN_REQUIRED', roundId: 0, maxRounds: options.maxRounds || 2, phase: 'AUDITOR_NOT_CONNECTED', recentAudit: '-', failureCount: 0, targetDir });
-    return { ok: false, blocked: true, reason: 'AUDITOR_NOT_CONNECTED' };
-  }
-
-  updateLoopState({ status: 'RUNNING', roundId: 0, maxRounds: options.maxRounds || 2, phase: 'SEND_TO_AUDITOR_PLANNING', recentAudit: '-', failureCount: 0, targetDir });
-  if (sender) sender.send('terminal:data', 'supervisor', '[WATCHDOG] → SEND_TO_AUDITOR_PLANNING (target: auditor, NOT supervisor)\r\n');
-
-  // Reset auditor output offset BEFORE sending prompt
-  ptyManager.resetRoleOutputBuffer('auditor');
-  ptyManager.markRoundStart('auditor');
-
-  // Build planning prompt with strict format
-  var planningPrompt =
-    '=== FRESH RUN: ' + runId + ' ===\n' +
-    '=== IGNORE ALL PREVIOUS CONTEXT ===\n' +
-    'This is a BRAND NEW run. You have NO memory of old rounds.\n' +
-    'IGNORE Round 2,3,4,5,8,9,10,11,20. They do NOT exist yet.\n\n' +
-    'You are the Auditor / Planner for AgentLoopHub Mini.\n' +
-    'You are in PLANNING PHASE ONLY. You CANNOT build, review, or simulate.\n\n' +
-    '=== USER GOAL ===\n' + (planText || '(empty)') + '\n\n' +
-    '=== DECOMPOSE PROMPT ===\n' + (decompText || '(empty)') + '\n\n' +
-    '=== TARGET DIRECTORY ===\n' + targetDir + '\n\n' +
-    '=== YOUR ONLY JOB ===\n' +
-    'Generate a SINGLE first Builder prompt for STEP 1.\n' +
-    'Do NOT generate a 20-step plan.\n' +
-    'Do NOT simulate Builder work.\n' +
-    'Do NOT output AUDIT_RESULT or NEXT_BUILDER_PROMPT.\n\n' +
-    'You MUST output EXACTLY this format:\n\n' +
-    'AUDITOR_PLAN_READY\n\n' +
-    'PROJECT_PLAN_SUMMARY:\n' +
-    '(3-8 lines summarizing goal, scope, and directory constraint)\n\n' +
-    'DONE_CRITERIA:\n' +
-    '(3-8 lines of completion criteria)\n\n' +
-    'BEGIN_FIRST_BUILDER_PROMPT\n' +
-    'This is a new round/task boundary.\n' +
-    'You are the Builder. Work ONLY in targetDir: ' + targetDir + '\n' +
-    'Do NOT access files outside targetDir. Do NOT install dependencies.\n' +
-    'Do NOT modify global config. Do NOT complete the entire project.\n' +
-    'Do ONLY the first step.\n\n' +
-    'Your task (STEP 1 ONLY):\n' +
-    'Based on the user goal, complete the MINIMAL first step.\n' +
-    'If this is a file/folder test: create only the first folder and first text file.\n' +
-    'If this is a software project: create only the minimal project skeleton.\n\n' +
-    'When done, output at the END:\n' +
-    'BUILDER_DONE\n' +
-    'BUILDER_SUMMARY:\n' +
-    'FILES_CHANGED:\n' +
-    'COMMANDS_RUN:\n' +
-    'TEST_RESULT:\n' +
-    'END_FIRST_BUILDER_PROMPT\n\n' +
-    'RISK_OR_BLOCKERS:\n' +
-    '(NONE or BLOCKED with reason)\n\n' +
-    'END_AUDITOR_PLAN\n\n' +
-    '=== STRICT RULES - VIOLATION = PLANNING FAILURE ===\n' +
-    '1. Do NOT output AUDIT_RESULT= (that is for REVIEW phase, not PLANNING).\n' +
-    '2. Do NOT output NEXT_BUILDER_PROMPT:.\n' +
-    '3. Do NOT list Round 2, Round 3, Round 20 content.\n' +
-    '4. Do NOT say "Builder has already..." or "Auditor checked...".\n' +
-    '5. Do NOT output STEP 02, STEP 03, STEP 04.\n' +
-    '6. Do NOT output BUILDER_DONE outside BEGIN/END block.\n' +
-    '7. FIRST_BUILDER_PROMPT must contain ONLY the first step.\n' +
-    '8. Outputting audit results or future rounds in planning = FAILURE.\n';
-
-  ptyManager.sendPromptToRolePTY('auditor', planningPrompt, { roundId: 0, stageId: 'PLANNING', runId: runId });
-  if (sender) sender.send('terminal:data', 'supervisor', '[WATCHDOG] Planning prompt sent to Auditor role ONLY. Waiting for AUDITOR_PLAN_READY...\r\n');
-
-  // Immediately transition to WAIT_AUDITOR_PLAN
-  updateLoopState({ status: 'RUNNING', roundId: 0, maxRounds: options.maxRounds || 2, phase: 'WAIT_AUDITOR_PLAN', recentAudit: '-', failureCount: 0, targetDir });
-
-  // Wait for plan (delta only)
-  var planOutput = '';
-  var maxWait = 240000;
-  var pollInterval = 2000;
-  var waited = 0;
-  while (waited < maxWait) {
-    await new Promise(function(resolve) { setTimeout(resolve, pollInterval); });
-    waited += pollInterval;
-    planOutput = ptyManager.getRoleDeltaOutput('auditor');
-    if (planOutput.indexOf('AUDITOR_PLAN_READY') >= 0 || planOutput.indexOf('AUDIT_RESULT=BLOCKED') >= 0) break;
-  }
-
-  // Detect PLANNER_OVERSTEPPED
-  if (planOutput.indexOf('AUDITOR_PLAN_READY') < 0) {
-    var timeoutReason = 'AUDITOR_PLAN_TIMEOUT';
-    if (planOutput.indexOf('Round ') >= 0 && planOutput.indexOf('BUILDER_DONE') >= 0) {
-      timeoutReason = 'PLANNER_OVERSTEPPED: output contains old round references';
-    }
-    updateLoopState({ status: 'HUMAN_REQUIRED', roundId: 0, maxRounds: options.maxRounds || 2, phase: timeoutReason === 'PLANNER_OVERSTEPPED' ? 'PLANNER_OVERSTEPPED' : 'AUDITOR_PLAN_TIMEOUT', recentAudit: 'HUMAN_REQUIRED', failureCount: 0, targetDir });
-    return { ok: false, blocked: true, reason: timeoutReason, planOutput: planOutput.slice(-2000) };
-  }
-
-  var parsed = parseAuditorPlanning(planOutput);
-
-  if (sender) {
-    sender.send('terminal:data', 'supervisor', '[WATCHDOG] Plan ready: ' + parsed.planReady +
-      ' | firstPrompt: ' + (parsed.firstBuilderPrompt ? parsed.firstBuilderPrompt.length + ' chars' : 'NONE') +
-      ' | overstepped: ' + parsed.overstepped + ' | blocked: ' + parsed.blocked + '\r\n');
-  }
-
-  if (parsed.overstepped) {
-    updateLoopState({ status: 'HUMAN_REQUIRED', roundId: 0, maxRounds: options.maxRounds || 2, phase: 'PLANNER_OVERSTEPPED', recentAudit: 'HUMAN_REQUIRED', failureCount: 0, targetDir });
-    return { ok: false, blocked: true, reason: 'PLANNER_OVERSTEPPED: planning output contained future rounds or audit results', planOutput: planOutput.slice(-2000) };
-  }
-
-  if (parsed.blocked) {
-    updateLoopState({ status: 'BLOCKED', roundId: 0, maxRounds: options.maxRounds || 2, phase: 'BLOCKED', recentAudit: 'BLOCKED', failureCount: 0, targetDir });
-    return { ok: false, blocked: true, reason: 'AUDITOR_PLAN_BLOCKED', planOutput: planOutput.slice(-4000) };
-  }
-
-  if (!parsed.firstBuilderPrompt) {
-    updateLoopState({ status: 'HUMAN_REQUIRED', roundId: 0, maxRounds: options.maxRounds || 2, phase: 'HUMAN_REQUIRED', recentAudit: 'HUMAN_REQUIRED', failureCount: 0, targetDir });
-    return { ok: false, blocked: true, reason: 'FIRST_BUILDER_PROMPT_MISSING', planOutput: planOutput.slice(-4000) };
-  }
-
-  // Transition to SEND_FIRST_TO_BUILDER
-  updateLoopState({ status: 'RUNNING', roundId: 0, maxRounds: options.maxRounds || 2, phase: 'SEND_FIRST_TO_BUILDER', recentAudit: '-', failureCount: 0, targetDir });
-  if (sender) sender.send('terminal:data', 'supervisor', '[WATCHDOG] → SEND_FIRST_TO_BUILDER (only Builder, NOT supervisor)\r\n');
-
-  // Save planning results to state
-  stateManager.updateState({
-    project_plan: planText,
-    decompose_prompt: decompText,
-    project_plan_summary: parsed.projectPlanSummary,
-    done_criteria: parsed.doneCriteria,
-    first_builder_prompt: parsed.firstBuilderPrompt,
-    risk_or_blockers: parsed.riskBlockers,
-    planning_completed: true,
-    planning_run_id: runId
-  });
-
-  return { ok: true, firstBuilderPrompt: parsed.firstBuilderPrompt, planOutput: planOutput.slice(-4000), runId: runId };
+  return loopScheduler.run(event, options || {});
 }
+
 async function runAuditorDirectWatchLoopRound(event, options) {
-  const roundId = (options.roundId || 1);
-  const roundLabel = formatRoundId(roundId);
-  const targetDir = resolveLoopTargetDir(options, stateManager.readState());
-  if (!targetDir || !fs.existsSync(targetDir)) {
-    return { ok: false, blocked: true, reason: 'TARGET_DIR_MISSING', roundId, roundLabel };
-  }
-
-  const builderProviderId = options.builderProvider || 'opencode';
-  const auditorProviderId = options.auditorProvider || 'claude';
-  const sender = event && event.sender;
-  const currentState = stateManager.readState();
-  const planText = currentState.total_prompt || currentState.project_plan || 'Implement the current project task.';
-  const decompText = currentState.decompose_prompt || 'Work on the current round task.';
-
-  // Context boundary marker
-  const contextBoundary = '=== NEW ROUND ' + roundLabel + ' BOUNDARY ===\n' +
-    'This is a new round/task boundary. Only work based on this prompt, current targetDir, user plan, decomposition, and the previous round review result. ' +
-    'Do not rely on previous chat context.\n\n';
-
-  const basePrompt =
-    'ROUND:' + roundId + '\n' +
-    'TARGET_DIR:' + targetDir + '\n' +
-    'USER_PLAN:' + planText + '\n' +
-    'DECOMPOSE:' + decompText + '\n';
-
-  // ---- A. Builder Phase ----
-  updateLoopState({ status: 'RUNNING', roundId, maxRounds: options.maxRounds || 2, phase: 'SEND_TO_BUILDER', recentAudit: '-', failureCount: 0, targetDir });
-  if (sender) sender.send('terminal:data', 'supervisor', '[WATCHDOG] Round ' + roundLabel + ' → SEND_TO_BUILDER\r\n');
-
-  if (!ptyManager.isRunning('builder')) {
-    if (sender) sender.send('terminal:data', 'supervisor', '[WATCHDOG] BUILDER_NOT_CONNECTED - cannot run round\r\n');
-    return { ok: false, blocked: true, reason: 'BUILDER_NOT_CONNECTED', roundId, roundLabel };
-  }
-
-  ptyManager.markRoundStart('builder');
-  var builderPrompt = contextBoundary + basePrompt + '\n' +
-    '=== BUILDER TASK ===\n' +
-    'Work ONLY in targetDir: ' + targetDir + '\n' +
-    'Create or modify files. Run tests if needed.\n' +
-    'When done, output:\n' +
-    'BUILDER_DONE\n' +
-    'BUILDER_SUMMARY:\n' +
-    'FILES_CHANGED:\n' +
-    'TEST_RESULT:\n' +
-    '\nDo NOT output sentinel files. Just build and report.\n';
-
-  if (options.nextBuilderPrompt) {
-    builderPrompt += '\n=== AUDITOR PREVIOUS ROUND FEEDBACK ===\n' + options.nextBuilderPrompt;
-  }
-
-  var builderSend = ptyManager.sendPromptToRolePTY('builder', builderPrompt, { roundId, stageId: 'W065-' + roundLabel });
-  if (sender) sender.send('terminal:data', 'supervisor', '[WATCHDOG] Builder prompt sent, waiting for BUILDER_DONE...\r\n');
-
-  // Wait for builder to finish
-  var builderOutput = '';
-  var maxWait = 240000;
-  var pollInterval = 2000;
-  var waited = 0;
-  while (waited < maxWait) {
-    await new Promise(function(resolve) { setTimeout(resolve, pollInterval); });
-    waited += pollInterval;
-    builderOutput = ptyManager.getRoleDeltaOutput('builder');
-    if (detectBuilderDone(builderOutput)) break;
-  }
-  if (sender) sender.send('terminal:data', 'supervisor', '[WATCHDOG] Builder delta output captured (' + builderOutput.length + ' chars)\r\n');
-
-  // ---- B. Auditor Phase ----
-  updateLoopState({ status: 'RUNNING', roundId, maxRounds: options.maxRounds || 2, phase: 'SEND_TO_AUDITOR', recentAudit: '-', failureCount: 0, targetDir });
-  if (sender) sender.send('terminal:data', 'supervisor', '[WATCHDOG] Round ' + roundLabel + ' → SEND_TO_AUDITOR\r\n');
-
-  if (!ptyManager.isRunning('auditor')) {
-    if (sender) sender.send('terminal:data', 'supervisor', '[WATCHDOG] AUDITOR_NOT_CONNECTED - round cannot continue\r\n');
-    return { ok: false, blocked: true, reason: 'AUDITOR_NOT_CONNECTED', roundId, roundLabel };
-  }
-
-  ptyManager.markRoundStart('auditor');
-  var auditorPrompt = contextBoundary + basePrompt + '\n' +
-    '=== AUDITOR DIRECT REVIEW ===\n' +
-    'You are the Auditor. Directly review the Builder output below.\n' +
-    'Check: targetDir files exist, tests pass, goals met.\n' +
-    'Output your decision:\n\n' +
-    'AUDIT_RESULT=PASS\n' +
-    'AUDIT_SUMMARY: (your findings)\n' +
-    'NEXT_BUILDER_PROMPT: (exact prompt for next round, or empty if DONE)\n\n' +
-    'Or AUDIT_RESULT=FAIL, DONE, or BLOCKED as appropriate.\n' +
-    'If FAIL: give concrete NEXT_BUILDER_PROMPT to fix.\n' +
-    'If PASS but not done: give NEXT_BUILDER_PROMPT for next round.\n' +
-    'If DONE goal achieved: set NEXT_BUILDER_PROMPT empty.\n' +
-    'If BLOCKED needs permission: explain and ask.\n\n' +
-    '=== BUILDER OUTPUT ===\n' + (builderOutput.slice(-12000) || '(no output)') + '\n\n' +
-    'TARGET_DIR_FILES:\n' + listTargetDirFiles(targetDir);
-
-  var auditorSend = ptyManager.sendPromptToRolePTY('auditor', auditorPrompt, { roundId, stageId: 'W065-' + roundLabel });
-  if (sender) sender.send('terminal:data', 'supervisor', '[WATCHDOG] Auditor prompt sent, waiting for AUDIT_RESULT...\r\n');
-
-  // Wait for auditor to decide
-  var auditorOutput = '';
-  var waitedAudit = 0;
-  while (waitedAudit < maxWait) {
-    await new Promise(function(resolve) { setTimeout(resolve, pollInterval); });
-    waitedAudit += pollInterval;
-    auditorOutput = ptyManager.getRoleDeltaOutput('auditor');
-    var ar = parseLastAuditResult(auditorOutput);
-    if (ar) break;
-  }
-
-  // ---- C. Parse Decision ----
-  var auditResult = parseLastAuditResult(auditorOutput) || 'FAIL';
-  var nextBuilderPrompt = extractNextBuilderPrompt(auditorOutput);
-
-  if (sender) sender.send('terminal:data', 'supervisor', '[WATCHDOG] Audit result: ' + auditResult + ' | nextPrompt: ' + (nextBuilderPrompt ? nextBuilderPrompt.length + ' chars' : 'none') + '\r\n');
-
-  updateLoopState({
-    status: auditResult === 'DONE' ? 'FINISHED' : (auditResult === 'BLOCKED' ? 'BLOCKED' : 'RUNNING'),
-    roundId, maxRounds: options.maxRounds || 2,
-    phase: auditResult === 'PASS' ? 'NEXT_ROUND_READY' : (auditResult === 'DONE' ? 'DONE' : (auditResult === 'BLOCKED' ? 'BLOCKED' : 'AUDITOR_GATE')),
-    recentAudit: auditResult,
-    failureCount: auditResult === 'FAIL' ? 1 : 0,
-    targetDir
-  });
-
-  return {
-    ok: true,
-    roundId, roundLabel,
-    auditResult,
-    nextBuilderPrompt,
-    builderOutput: builderOutput.slice(-4000),
-    auditorOutput: auditorOutput.slice(-4000),
-    targetDir
-  };
+  return loopScheduler.run(event, options || {});
 }
+
 
 function listTargetDirFiles(targetDir) {
   try {
@@ -2267,12 +2102,14 @@ async function runOneRound(event, options = {}) {
     : (app.isPackaged ? mockScriptCommand('mock_auditor.js') : (options.auditorCommand || mockScriptCommand('mock_auditor.js')));
   const timestamp = nowIso();
   const nextPromptReviewedBeforeRun = Boolean(currentState.next_prompt_reviewed);
-  const realCliIntegrationEnabled = Boolean(currentState.real_cli_integration_enabled);
   const providerSpecs = [
     { role: 'builder', providerId: builderProviderId },
     { role: 'auditor', providerId: auditorProviderId },
     { role: 'supervisor', providerId: supervisorProviderId }
   ];
+  const providerScope = providerScopeFromIds(builderProviderId, auditorProviderId, supervisorProviderId);
+  const armState = getRealCliArmStateForGate(currentState, providerScope, targetDir, currentState.real_cli_arm_run_id || '');
+  const realCliIntegrationEnabled = providerSpecs.some((spec) => providerGate.isRealLikeProvider(spec.providerId));
   const connectedRealProviderReady = selectedRealProvidersReady(providerSpecs);
   const manualAssistApproved = Boolean(options.manualAssist || currentState.manual_assist_approved || currentState.manual_takeover);
   const gateDecision = providerGate.evaluateProviderGate({
@@ -2281,9 +2118,13 @@ async function runOneRound(event, options = {}) {
     supervisorProvider: supervisorProviderId,
     nextPromptReviewed: nextPromptReviewedBeforeRun,
     realCliIntegrationEnabled,
+    realCliArmState: armState.realCliManualArmState,
+    realCliArmReason: armState.reason || armState.canBeArmedReason,
+    realCliArmExpiresAt: armState.expiresAt,
     connectedRealProviderReady,
     manualAssistApproved
   });
+  gateDecision.armStateSnapshot = armState;
   const logsDir = path.join(stateManager.workspaceDir, 'logs');
   const blockedGateLogPath = path.join(logsDir, `gate_blocked_round_${roundLabel}_${safeTimestamp(timestamp)}.log`);
 
@@ -2489,14 +2330,6 @@ async function runOneRound(event, options = {}) {
   resetTerminalBuffer('supervisor');
 
   // Legacy auto-spawn is opt-in because it kills/recreates role PTYs.
-  if (!isInternalMock && options.autoSpawnLoopProviderPty === true) {
-    syncAllTerminalsToTargetDir(targetDir);
-    autoSpawnLoopProviderPty('builder', builderProviderId, targetDir);
-    autoSpawnLoopProviderPty('auditor', auditorProviderId, targetDir);
-  } else if (!isInternalMock) {
-    event.sender.send('terminal:data', 'supervisor', '[Supervisor] Legacy auto PTY spawn skipped; connected PTYs keep their current cwd until reconnect.\r\n');
-  }
-
   updateGateState({
     currentState,
     builderProvider: builderProviderId,
@@ -2842,6 +2675,12 @@ async function runOneRound(event, options = {}) {
   const auditorPacket = parseAuditorPacket(auditorParseText);
   const supervisorPacket = parseSupervisorDecision(supervisorParseText);
   supervisorDecision = supervisorDecisionFromOutput(supervisorParseText, auditorPacket.auditResult, roundId, minRounds);
+  try {
+    fix19TargetEvidence.writeSupervisorRound(targetDir, roundId, supervisorDecision);
+    fix19TargetEvidence.writeRoleEvidence(targetDir, 'supervisor', roundId, supervisorOutput || ('SUPERVISOR_WATCHDOG_ONLY_DECISION=' + supervisorDecision), {
+      cwd: targetDir
+    });
+  } catch (_) {}
   const deterministicFallbackUsed = providerSpecs.some(({ providerId }) => !isSelectedRealProvider(providerId));
   const targetFileEvidence = fix19TargetEvidence.hasRequiredFiles(targetDir);
   const targetTestResult = fs.existsSync(path.join(targetDir, 'tests', 'run_all_tests.js'))
@@ -2942,7 +2781,10 @@ async function runOneRound(event, options = {}) {
     selected_auditor_provider: auditorProviderId,
     selected_supervisor_provider: supervisorProviderId,
     real_provider_selected: gateDecision.realProviderSelected,
-    real_cli_integration_enabled: realCliIntegrationEnabled,
+    ...schedulerRealCliPatch(armState, gateDecision),
+    real_cli_integration_enabled: Boolean(gateDecision.realCliStartupAllowed),
+    real_cli_spawn_allowed: Boolean(gateDecision.realCliStartupAllowed),
+    real_cli_dry_run_only: !Boolean(gateDecision.realCliStartupAllowed),
     last_gate_result: gateDecision.reason,
     gate_status: providerGate.gateStatusFromReason(gateDecision.reason),
     last_gate_checked_at: timestamp,
@@ -3100,85 +2942,10 @@ async function runOneRound(event, options = {}) {
 // LEGACY: Old startLoop with interactive TUI prompt parsing, sentinel gates.
 // Default loop path is now runOneShotFileMailboxLoop.
 // This function is preserved but NOT called by default.
-async function startLoop(event, options = {}) {
-  if (loopRuntimeControl.running) {
-    return { ok: false, running: true, state: stateManager.readState(), reason: 'LOOP_ALREADY_RUNNING' };
-  }
-
-  const existingState = stateManager.readState();
-  const targetDir = resolveLoopTargetDir(options, existingState);
-  const roundsToRun = Math.max(1, Number(options.maxRounds || 2));
-  const runId = options.runId || runLifecycle.createRunId('run');
-  const startState = writeAppStateWithMonitor(runLifecycle.startFreshRunState(existingState, {
-    runId, targetDir, maxRounds: roundsToRun, now: nowIso()
-  }));
-  loopRuntimeControl.running = true;
-  loopRuntimeControl.paused = false;
-  loopRuntimeControl.stopRequested = false;
-  loopRuntimeControl.activeKind = 'start';
-  loopRuntimeControl.activeRunId = runId;
-
-  var eventSender = event && event.sender;
-  if (eventSender) {
-    eventSender.send('terminal:data', 'supervisor', '[WATCHDOG] Simplified Auditor Direct Watch Loop started. ' + roundsToRun + ' rounds planned.\r\n');
-    eventSender.send('terminal:data', 'supervisor', '[WATCHDOG] Builder→Auditor→Builder. Supervisor is WATCHDOG_ONLY.\r\n');
-  }
-
-  var lastResult = null;
-  var firstBuilderPrompt = null;
-  try {
-    // ---- Phase 0: Auditor Planning (always first) ----
-    if (ptyManager.isRunning('auditor')) {
-      var planResult = await runAuditorPlanningPhase(event, {
-        builderProvider: options.builderProvider || 'opencode',
-        auditorProvider: options.auditorProvider || 'claude',
-        maxRounds: roundsToRun,
-        runId: runId
-      });
-      if (!planResult.ok) {
-        return { ok: false, blocked: true, reason: planResult.reason, state: stateManager.readState() };
-      }
-      firstBuilderPrompt = planResult.firstBuilderPrompt;
-    } else {
-      if (eventSender) eventSender.send('terminal:data', 'supervisor', '[WATCHDOG] AUDITOR_NOT_CONNECTED - using raw user prompt for first round\r\n');
-    }
-
-    // ---- Phase 1-N: Builder ↔ Auditor loop ----
-    for (var round = 1; round <= roundsToRun && !loopRuntimeControl.stopRequested; round++) {
-      var nextPrompt = round === 1 ? firstBuilderPrompt : nextBuilderPrompt;
-      lastResult = await runAuditorDirectWatchLoopRound(event, {
-        roundId: round, maxRounds: roundsToRun,
-        builderProvider: options.builderProvider || 'opencode',
-        auditorProvider: options.auditorProvider || 'claude',
-        nextBuilderPrompt: nextPrompt
-      });
-
-      if (loopRuntimeControl.stopRequested) break;
-      if (!lastResult.ok) break;
-      if (lastResult.auditResult === 'DONE' || lastResult.auditResult === 'BLOCKED') break;
-
-      nextBuilderPrompt = lastResult.nextBuilderPrompt;
-      if (!nextBuilderPrompt && lastResult.auditResult === 'FAIL') {
-        nextBuilderPrompt = 'Fix the issues identified by the Auditor in the previous round.';
-      }
-    }
-  } catch (error) {
-    if (error.message !== 'LOOP_STOP_REQUESTED') throw error;
-  } finally {
-    loopRuntimeControl.running = false;
-    loopRuntimeControl.activeKind = '';
-    loopRuntimeControl.activeRunId = '';
-  }
-
-  var latest = stateManager.readState();
-  var finalState = updateLoopState({
-    status: lastResult && lastResult.auditResult === 'PASS' ? 'FINISHED' : (lastResult && lastResult.ok ? 'STOPPED' : 'BLOCKED'),
-    roundId: lastResult ? lastResult.roundId : (latest.round_id || 1), maxRounds: roundsToRun,
-    phase: 'DONE', recentAudit: lastResult ? lastResult.auditResult : '-',
-    failureCount: 0, targetDir
-  });
-  return { ok: true, state: finalState, lastResult };
+async function startLoop(event, options) {
+  return loopScheduler.run(event, options || {});
 }
+
 
 function pauseLoop(_event, options = {}) {
   loopRuntimeControl.paused = true;
@@ -3475,7 +3242,7 @@ async function runDirectRelayStep(params) {
 
   // ---- PHASE 3: Wait for result.json ----
   var resultWaitStart = Date.now();
-  var maxWait = timeoutMs || 300000;
+  var maxWait = timeoutMs || 600000;
   var pollInterval = 1000;
   var resultJsonDetected = false;
   var resultJsonContent = null;
@@ -3526,6 +3293,27 @@ async function runDirectRelayStep(params) {
   }
 
   diag.resultJsonWaitMs = Date.now() - resultWaitStart;
+
+  // If timeout but PTY still running, extend wait
+  if (!resultJsonDetected && ptyManager.isDirectRelayRunning(role)) {
+    uiEventLog.log({ level: 'warn', eventType: 'result_json_poll_extended', source: 'scheduler', slotId: slotId, providerId: providerId, message: 'Timeout reached but PTY still running — extending poll', data: { stepDir: outputDir, waitMs: diag.resultJsonWaitMs } });
+    sender.send('terminal:data', 'supervisor', '[DIRECT] Timeout reached but process still running — extending wait...\r\n');
+    var extendStart = Date.now();
+    // Keep polling as long as PTY is alive (no hard time limit)
+    while (ptyManager.isDirectRelayRunning(role)) {
+      if (loopRuntimeControl.stopRequested) break;
+      if (fs.existsSync(expectedResultPath)) {
+        try { resultJsonContent = JSON.parse(fs.readFileSync(expectedResultPath, 'utf8')); resultJsonDetected = true; diag.resultJsonExists = true; diag.resultJsonValid = true; break; }
+        catch (_) { diag.resultJsonExists = true; diag.resultJsonValid = false; }
+      }
+      var extendedMs = Date.now() - extendStart;
+      if (extendedMs > 0 && extendedMs % 60000 < 2000) {
+        sender.send('terminal:data', 'supervisor', '[DIRECT] Still waiting for result.json (extended ' + Math.round(extendedMs / 1000) + 's)...\r\n');
+      }
+      await new Promise(function(r) { setTimeout(r, 2000); });
+    }
+    diag.resultJsonWaitMs = Date.now() - resultWaitStart;
+  }
 
   // ---- PHASE 4: Wrap up ----
   var finalTranscript = ptyManager.getDirectRelayTranscript(role) || transcript;
@@ -3700,14 +3488,6 @@ async function runPtyPromptResultFileStep(params) {
     return { ok: false, role: legacyRole, providerId, commandPath, outputDir, errorCode: 'PROVIDER_EXECUTABLE_RESOLVE_FAILED', error: resolveErr, executionMode: 'pty_prompt_resultfile', transcript: '' };
   }
 
-  var configuredStatus = providerCap ? providerCap.configuredStatus : 'unknown';
-  if (['setup_required', 'login_required', 'model_required', 'api_key_required'].includes(configuredStatus)) {
-    var setupWarn = providerId + ' reported setup status: ' + configuredStatus + '. Continuing with PTY prompt injection.';
-    sender.send('terminal:data', legacyRole, '[PTY-AUTO] WARNING: ' + setupWarn + '\r\n');
-    sender.send('terminal:data', 'supervisor', '[PTY-AUTO] WARNING: ' + setupWarn + '\r\n');
-    uiEventLog.log({ level: 'warn', eventType: 'setup_required_detected', source: 'scheduler', slotId: slotId, providerId: providerId, message: setupWarn, data: { configuredStatus: configuredStatus, gateRelaxed: true } });
-  }
-
   uiEventLog.log({ level: 'info', eventType: 'pty_auto_launch_requested', source: 'scheduler', slotId: slotId, providerId: providerId, message: 'Requesting auto PTY launch for ' + providerId });
   sender.send('terminal:data', 'supervisor', '[PTY-AUTO] Launching ' + providerId + ' PTY for ' + legacyRole + '...\r\n');
 
@@ -3738,9 +3518,25 @@ async function runPtyPromptResultFileStep(params) {
       sender.send('terminal:data', 'supervisor', '[PTY-AUTO] Reusing existing PTY session for ' + legacyRole + ' with refreshed auto-approval context\r\n');
       uiEventLog.log({ level: 'info', eventType: 'pty_auto_reuse_context_refreshed', source: 'scheduler', slotId: slotId, providerId: providerId, message: 'Refreshed auto-approval context for reused PTY', data: { stepDir: outputDir, resultPath: expectedResultPath } });
     }
+    stateManager.updateState({
+      provider_real_invocation: true,
+      real_cli_started: true,
+      node_pty_started: true,
+      real_cli_last_started_at: nowIso(),
+      real_cli_last_provider: providerId,
+      real_cli_last_role: legacyRole
+    });
   } catch (e) {
     sender.send('terminal:data', legacyRole, '[PTY-AUTO] ERROR: PTY spawn failed: ' + e.message + '\r\n');
     uiEventLog.log({ level: 'error', eventType: 'auto_adapter_failed', source: 'scheduler', slotId: slotId, providerId: providerId, message: 'PTY spawn failed: ' + e.message });
+    stateManager.updateState({
+      provider_real_invocation: true,
+      real_cli_started: false,
+      node_pty_started: false,
+      real_cli_last_spawn_error: e.message,
+      real_cli_last_provider: providerId,
+      real_cli_last_role: legacyRole
+    });
     return { ok: false, role: legacyRole, providerId, commandPath, outputDir, errorCode: 'PTY_SPAWN_FAILED', error: e.message, executionMode: 'pty_prompt_resultfile', transcript: '' };
   }
 
@@ -3782,11 +3578,11 @@ async function runPtyPromptResultFileStep(params) {
   uiEventLog.log({ level: 'info', eventType: 'prompt_injection_done', source: 'scheduler', slotId: slotId, providerId: providerId, message: 'Prompt injected (' + diag.charsSent + ' chars)', data: { stepDir: outputDir } });
 
   // ---- PHASE 3: Wait for result.json (with evidence-aware reminders) ----
-  uiEventLog.log({ level: 'info', eventType: 'result_json_wait_started', source: 'scheduler', slotId: slotId, providerId: providerId, message: 'Polling for result.json (timeout=' + (timeoutMs || 300000) + 'ms)', data: { stepDir: outputDir, resultPath: expectedResultPath, timeoutMs: timeoutMs || 300000, inputPath: inputPath } });
-  sender.send('terminal:data', 'supervisor', '[PTY-AUTO] Polling for result.json every 2000ms (timeout=' + (timeoutMs || 300000) + 'ms)...\r\n');
+  uiEventLog.log({ level: 'info', eventType: 'result_json_wait_started', source: 'scheduler', slotId: slotId, providerId: providerId, message: 'Polling for result.json (timeout=' + (timeoutMs || 600000) + 'ms)', data: { stepDir: outputDir, resultPath: expectedResultPath, timeoutMs: timeoutMs || 600000, inputPath: inputPath } });
+  sender.send('terminal:data', 'supervisor', '[PTY-AUTO] Polling for result.json every 2000ms (timeout=' + (timeoutMs || 600000) + 'ms)...\r\n');
 
   var resultWaitStart = Date.now();
-  var maxWait = timeoutMs || 300000;
+  var maxWait = timeoutMs || 600000;
   var resultJsonDetected = false;
   var resultJsonContent = null;
   var reminderCount = 0;
@@ -3826,7 +3622,7 @@ async function runPtyPromptResultFileStep(params) {
           evidenceNow = rf2.join(', ');
         } catch (_) {}
         reminderCount++; lastReminderAt = Date.now();
-        var reminderText = buildResultJsonReminderInstruction(expectedResultPath, evidenceNow);
+        var reminderText = buildResultJsonReminderInstruction(expectedResultPath, evidenceNow, role, inputPath, targetDir);
         sender.send('terminal:data', 'supervisor', '[PTY-AUTO] RESULT JSON REMINDER #' + reminderCount + '\r\n');
         uiEventLog.log({ level: 'warn', eventType: 'result_json_reminder_sent', source: 'scheduler', slotId: slotId, providerId: providerId, message: 'Reminder #' + reminderCount + ' sent', data: { stepDir: outputDir, resultPath: expectedResultPath, reminderCount: reminderCount, evidenceFiles: evidenceNow } });
         ptyManager.sendDirectRelayInstruction(legacyRole, reminderText);
@@ -3844,6 +3640,26 @@ async function runPtyPromptResultFileStep(params) {
     await new Promise(function(r) { setTimeout(r, 2000); });
   }
   diag.resultJsonWaitMs = Date.now() - resultWaitStart;
+  // If timeout but PTY still running, extend wait (process alive = result may arrive)
+  if (!resultJsonDetected && ptyManager.isDirectRelayRunning(legacyRole)) {
+    uiEventLog.log({ level: 'warn', eventType: 'result_json_poll_extended', source: 'scheduler', slotId: slotId, providerId: providerId, message: 'Timeout reached but PTY still running — extending poll', data: { stepDir: outputDir, waitMs: diag.resultJsonWaitMs } });
+    sender.send('terminal:data', 'supervisor', '[PTY-AUTO] Timeout reached but process still running — extending wait...\r\n');
+    var extendStart = Date.now();
+    // Keep polling as long as PTY is alive (no hard time limit)
+    while (ptyManager.isDirectRelayRunning(legacyRole)) {
+      if (loopRuntimeControl.stopRequested) break;
+      if (require('fs').existsSync(expectedResultPath)) {
+        try { resultJsonContent = JSON.parse(require('fs').readFileSync(expectedResultPath, 'utf8')); resultJsonDetected = true; diag.resultJsonExists = true; diag.resultJsonValid = true; break; }
+        catch (_) { diag.resultJsonExists = true; diag.resultJsonValid = false; }
+      }
+      var extendedMs = Date.now() - extendStart;
+      if (extendedMs > 0 && extendedMs % 60000 < 2000) {
+        sender.send('terminal:data', 'supervisor', '[PTY-AUTO] Still waiting for result.json (extended ' + Math.round(extendedMs / 1000) + 's)...\r\n');
+      }
+      await new Promise(function(r) { setTimeout(r, 2000); });
+    }
+    diag.resultJsonWaitMs = Date.now() - resultWaitStart;
+  }
   if (resultJsonDetected) {
     uiEventLog.log({ level: 'info', eventType: 'result_json_found', source: 'scheduler', slotId: slotId, providerId: providerId, message: 'result.json detected after ' + diag.resultJsonWaitMs + 'ms', data: { stepDir: outputDir, resultPath: expectedResultPath, waitMs: diag.resultJsonWaitMs } });
   } else {
@@ -3904,7 +3720,43 @@ function buildPtyAutoInstruction(inputPath, resultPath, targetDir, role, stepNam
   ].join('\r\n');
 }
 
-function buildResultJsonReminderInstruction(resultPath, evidenceFound) {
+function buildResultJsonReminderInstruction(resultPath, evidenceFound, role, inputPath, targetDir) {
+  var isBuilder = role === 'builder';
+  var hasEvidence = Boolean(String(evidenceFound || '').trim());
+  if (isBuilder && !hasEvidence) {
+    return [
+      '',
+      '=== REMINDER: RESULT.JSON STILL MISSING ===',
+      'Business evidence has NOT been detected yet.',
+      'Do not claim BUILDER_DONE and do not write a success result.json until the requested business files are actually created.',
+      '',
+      'Continue the task from:',
+      inputPath || '',
+      '',
+      'First create or modify the required business files inside targetDir:',
+      targetDir || '',
+      '',
+      'After the business files exist, write an accurate result.json to:',
+      resultPath,
+      '',
+      'If you cannot create the requested business files, write result.json with status BLOCKED or FAILED and explain known_issues.',
+      'Do not list files_changed unless those files really exist on disk.'
+    ].join('\r\n');
+  }
+  if (!isBuilder) {
+    return [
+      '',
+      '=== REMINDER: RESULT.JSON STILL MISSING ===',
+      'Read the task file and write the required role-specific JSON result to:',
+      resultPath,
+      '',
+      'Task file:',
+      inputPath || '',
+      '',
+      'Use the schema required by the task file. Do not write Markdown and do not use the builder_result schema unless the task asks for it.',
+      'After writing result.json, say "Done".'
+    ].join('\r\n');
+  }
   return [
     '',
     '=== REMINDER: RESULT.JSON STILL MISSING ===',
@@ -3938,945 +3790,10 @@ function buildResultJsonReminderInstruction(resultPath, evidenceFound) {
 // ============================================================
 // W072: SLOT-BASED FILE MAILBOX LOOP (DEFAULT PATH)
 // ============================================================
-async function runOneShotFileMailboxLoop(event, options = {}) {
-  if (loopRuntimeControl.running) {
-    return { ok: false, running: true, state: stateManager.readState(), reason: 'LOOP_ALREADY_RUNNING' };
-  }
-  const sender = event && event.sender;
-  const currentState = stateManager.readState();
-  const targetDir = resolveLoopTargetDir(options, currentState);
-  const projectPlan = options.totalPrompt || currentState.total_prompt || currentState.project_plan || '';
-  const decomposePrompt = options.decomposePrompt || options.decompose_prompt || currentState.decompose_prompt || '';
-  const reviewerProviderId = providerDoctor.normalizeProviderId(options.reviewerProvider || options.auditorProvider || currentState.selected_auditor_provider || 'mock');
-  const workerProviderId = providerDoctor.normalizeProviderId(options.workerProvider || options.builderProvider || currentState.selected_builder_provider || 'mock');
-  const supervisorProviderId = providerDoctor.normalizeProviderId(options.supervisorProvider || currentState.selected_supervisor_provider || '');
-  const timestamp = nowIso();
-  const nextPromptReviewedBeforeRun = Boolean(currentState.next_prompt_reviewed);
-  const realCliIntegrationEnabled = currentState.real_cli_integration_enabled === true;
-  const providerSpecs = [
-    { role: 'builder', providerId: workerProviderId },
-    { role: 'auditor', providerId: reviewerProviderId },
-    { role: 'supervisor', providerId: supervisorProviderId || 'mock' }
-  ];
-  const connectedRealProviderReady = selectedRealProvidersReady(providerSpecs);
-  const manualAssistApproved = Boolean(options.manualAssist || currentState.manual_assist_approved || currentState.manual_takeover);
-  const gateDecision = providerGate.evaluateProviderGate({
-    builderProvider: workerProviderId,
-    auditorProvider: reviewerProviderId,
-    supervisorProvider: supervisorProviderId || 'mock',
-    nextPromptReviewed: nextPromptReviewedBeforeRun,
-    realCliIntegrationEnabled,
-    connectedRealProviderReady,
-    manualAssistApproved
-  });
-
-  if (!gateDecision.allowed) {
-    const recoveryPath = gateDecision.recoveryPath || 'Enable real CLI integration or switch every role to Mock before starting the loop.';
-    if (sender) {
-      sender.send('terminal:data', 'supervisor', '[ProviderGate] BLOCKED: ' + gateDecision.reason + '\r\n');
-      sender.send('terminal:data', 'supervisor', '[ProviderGate] REAL_CLI_STARTED=false NODE_PTY_STARTED=false\r\n');
-      sender.send('terminal:data', 'supervisor', '[ProviderGate] Recovery: ' + recoveryPath + '\r\n');
-    }
-    const blockedState = updateGateState({
-      currentState,
-      builderProvider: workerProviderId,
-      auditorProvider: reviewerProviderId,
-      supervisorProvider: supervisorProviderId || 'mock',
-      timestamp,
-      gateDecision,
-      status: 'BLOCKED',
-      blocked: true,
-      blockedReason: gateDecision.reason,
-      targetDir
-    });
-    const logsDir = path.join(stateManager.workspaceDir, 'logs');
-    const gateLogPath = path.join(logsDir, 'gate_blocked_loopstart_' + safeTimestamp(timestamp) + '.log');
-    writeTextFile(gateLogPath, [
-      ...gateLogLines({
-        roundLabel: 'loopstart',
-        builderProvider: workerProviderId,
-        auditorProvider: reviewerProviderId,
-        supervisorProvider: supervisorProviderId || 'mock',
-        nextPromptReviewed: nextPromptReviewedBeforeRun,
-        realCliIntegrationEnabled,
-        gateDecision,
-        actionTaken: 'BLOCKED_RECOVERY_REQUIRED'
-      }),
-      `TARGET_DIR=${targetDir}`,
-      'GATE_BLOCKED=true',
-      `RECOVERY_PATH=${recoveryPath}`,
-      'NODE_PTY_STARTED=false',
-      'REAL_CLI_STARTED=false'
-    ].join('\n'));
-    const finalBlockedState = stateManager.updateState({
-      last_loop_log_path: projectRelative(gateLogPath),
-      provider_gate_recovery_path: recoveryPath,
-      partial_provider_blocked: gateDecision.reason === 'PARTIAL_PROVIDER_BLOCKED',
-      manual_intervention_required: false,
-      real_cli_started: false,
-      node_pty_started: false,
-      loopStatus: 'blocked',
-      loopState: Object.assign({}, blockedState.loopState || currentState.loopState || {}, {
-        status: 'BLOCKED',
-        currentPhase: 'PROVIDER_GATE',
-        recentAudit: gateDecision.reason,
-        supervisorDecision: 'BLOCKED',
-        targetDir: targetDir || (currentState.loopState && currentState.loopState.targetDir) || '',
-        projectDir: targetDir || (currentState.loopState && currentState.loopState.projectDir) || ''
-      }),
-      currentPhase: 'PROVIDER_GATE',
-      supervisorDecision: 'BLOCKED'
-    });
-    return {
-      ok: false,
-      blocked: true,
-      reason: gateDecision.reason,
-      errorCode: 'PROVIDER_GATE_BLOCKED',
-      gate: gateDecision,
-      realCliStarted: false,
-      nodePtyStarted: false,
-      state: finalBlockedState,
-      files: { gateLogPath }
-    };
-  }
-
-  uiEventLog.init(targetDir);
-
-  // W080-FIX4: Log main payload received for sync verification
-  uiEventLog.log({ level: 'info', eventType: 'main_start_payload_received', source: 'main', message: 'Main received start payload', data: {
-    promptLength: projectPlan.length,
-    targetDir: targetDir,
-    workerProvider: workerProviderId,
-    reviewerProvider: reviewerProviderId,
-    testExpectedToken: options.testExpectedToken || '',
-    testExpectedFile: options.testExpectedFile || '',
-    testExpectedSha256: options.testExpectedSha256 || ''
-  }});
-
-  // W080-FIX4: Mismatch gate — verify test fields if present
-  if (options.testExpectedToken || options.testExpectedFile || options.testExpectedSha256) {
-    var mismatchReasons = [];
-    if (options.testExpectedToken && projectPlan.indexOf(options.testExpectedToken) < 0) {
-      mismatchReasons.push('MISSING_TOKEN: ' + options.testExpectedToken);
-    }
-    if (options.testExpectedFile && projectPlan.indexOf(options.testExpectedFile) < 0) {
-      mismatchReasons.push('MISSING_FILE: ' + options.testExpectedFile);
-    }
-    if (options.testExpectedSha256) {
-      var crypto = require('crypto');
-      var actualSha256 = crypto.createHash('sha256').update(projectPlan, 'utf8').digest('hex');
-      if (actualSha256 !== options.testExpectedSha256) {
-        mismatchReasons.push('SHA256_MISMATCH: expected=' + options.testExpectedSha256 + ' actual=' + actualSha256);
-      }
-    }
-    if (mismatchReasons.length > 0) {
-      uiEventLog.log({ level: 'error', eventType: 'payload_mismatch_blocked', source: 'main', message: 'Start payload mismatch: ' + mismatchReasons.join('; '), data: { reasons: mismatchReasons } });
-      return { ok: false, blocked: true, reason: 'START_PAYLOAD_STALE_OR_MISMATCH: ' + mismatchReasons.join('; '), errorCode: 'START_PAYLOAD_STALE_OR_MISMATCH' };
-    }
-  }
-  const plannedRounds = Number(options.plannedRounds) || fileMailboxLoop.inferPlannedRounds({ projectPlan, decomposePrompt }) || null;
-  const watchdogSoftLimit = Number(options.watchdogSoftLimit) || 50;
-  const hasSupervisorCli = supervisorProviderId && supervisorProviderId !== 'mock' && supervisorProviderId !== 'none' && supervisorProviderId !== '';
-  var capabilities = providerDoctor.detectAllCapabilities(stateManager.workspaceDir, targetDir || appRootDir());
-  function getCapability(providerId) {
-    if (!capabilities) return null;
-    if (providerId === 'mock') return { provider: 'mock', commandPath: '', oneShotReady: true, autoCapable: true, directVisiblePtyReady: false, manualReady: false, executionModes: ['oneshot'], commandFound: false };
-    return capabilities[providerId] || null;
-  }
-  function canUsePtyPromptResultFile(providerId, cap) {
-    if (!cap || providerId === 'mock') return false;
-    var adapter = cap.automationAdapter || '';
-    if (adapter === 'pty_prompt_resultfile' || adapter === 'custom_pty_prompt_resultfile') return Boolean(cap.commandPath || cap.commandFound);
-    return Boolean((cap.commandPath || cap.commandFound) && (cap.directVisiblePtyReady || cap.manualPtyReady || cap.manualReady || cap.interactivePtyReady));
-  }
-  function warnSoftAutomationGate(slotId, providerId, cap) {
-    if (providerId === 'mock' || !cap || cap.autoCapable) return;
-    var status = cap.configuredStatus || 'unknown';
-    var reason = (status === 'setup_required' || status === 'login_required' || status === 'model_required' || status === 'api_key_required')
-      ? (slotId.toUpperCase() + '_SETUP_STATUS_WARN: ' + providerId + ' status=' + status)
-      : (slotId.toUpperCase() + '_NOT_AUTO_CAPABLE_WARN: ' + providerId);
-    uiEventLog.log({ level: 'warn', eventType: 'auto_gate_relaxed', source: 'scheduler', slotId: slotId, providerId: providerId, message: reason, data: { configuredStatus: status, oneShotReady: Boolean(cap.oneShotReady), commandFound: Boolean(cap.commandFound), automationAdapter: cap.automationAdapter || 'none' } });
-    if (sender) sender.send('terminal:data', 'supervisor', '[W073] SLOT GATE WARN: ' + reason + ' (continuing)\r\n');
-  }
-  var reviewerCap = getCapability(reviewerProviderId);
-  var workerCap = getCapability(workerProviderId);
-  var supervisorCap = hasSupervisorCli ? getCapability(supervisorProviderId) : null;
-  slotRegistry.setSlotCli('reviewer', reviewerProviderId, reviewerCap ? reviewerCap.commandPath || '' : '');
-  slotRegistry.setSlotCli('worker', workerProviderId, workerCap ? workerCap.commandPath || '' : '');
-  if (hasSupervisorCli && supervisorCap) { slotRegistry.setSlotCli('supervisor', supervisorProviderId, supervisorCap.commandPath || ''); }
-  else { slotRegistry.resetSlot('supervisor'); }
-  uiEventLog.log({ eventType: 'start_clicked', source: 'scheduler', message: 'Start clicked. Reviewer=' + reviewerProviderId + ' Worker=' + workerProviderId });
-  if (sender) {
-    sender.send('terminal:data', 'supervisor', '[W073] Slot Gate:');
-    sender.send('terminal:data', 'supervisor', ' Reviewer=' + reviewerProviderId);
-    sender.send('terminal:data', 'supervisor', ' Worker=' + workerProviderId + '\r\n');
-  }
-  warnSoftAutomationGate('reviewer', reviewerProviderId, reviewerCap);
-  warnSoftAutomationGate('worker', workerProviderId, workerCap);
-  if (reviewerProviderId !== 'mock' && reviewerCap) uiEventLog.log({ level: 'info', eventType: 'auto_adapter_selected', source: 'scheduler', slotId: 'reviewer', providerId: reviewerProviderId, message: 'Reviewer auto adapter: ' + reviewerCap.automationAdapter });
-  if (workerProviderId !== 'mock' && workerCap) uiEventLog.log({ level: 'info', eventType: 'auto_adapter_selected', source: 'scheduler', slotId: 'worker', providerId: workerProviderId, message: 'Worker auto adapter: ' + workerCap.automationAdapter });
-  var executionMode = 'oneshot';
-  if (canUsePtyPromptResultFile(workerProviderId, workerCap)) { executionMode = 'pty_prompt_resultfile'; }
-  // legacy smoke marker: else if (canUsePtyPromptResultFile(workerProviderId, workerCap))
-  else if (workerProviderId === 'claude' && workerCap && workerCap.oneShotReady) { executionMode = 'oneshot_visible_stream'; }
-  if (sender) sender.send('terminal:data', 'supervisor', '[W073] Execution mode: ' + executionMode + '\r\n');
-  var targetValidation = fix19TargetEvidence.validateTargetDir(targetDir);
-  if (!targetValidation.ok) return { ok: false, blocked: true, reason: targetValidation.reason };
-  // W076-FIX2: Simplified preflight - default relaxed mode, only 6 human-required categories block
-  var preflight = autoExecutionGuard.runPreflight(projectPlan, '', targetDir, appRootDir());
-  if (!preflight.passed) {
-    uiEventLog.log({ level: 'warn', eventType: 'permission_required', source: 'scheduler', message: 'Preflight blocked (human-required): ' + JSON.stringify(preflight.blocks), data: { preflight: preflight } });
-    if (sender) sender.send('terminal:data', 'supervisor', '[W076] PERMISSION GATE: Human-required action detected - ' + JSON.stringify(preflight.blocks) + '\r\n');
-    return { ok: false, blocked: true, reason: 'PREFLIGHT_HUMAN_REQUIRED', preflight: preflight };
-  }
-  if (preflight.autoApprovals && preflight.autoApprovals.length > 0) {
-    uiEventLog.log({ level: 'info', eventType: 'auto_approved', source: 'scheduler', message: 'Preflight auto-approved (' + preflight.autoApprovals.length + ' actions)', data: { autoApprovals: preflight.autoApprovals } });
-    if (sender) sender.send('terminal:data', 'supervisor', '[W076] AUTO-APPROVED: Preflight passed (relaxed mode)\r\n');
-  }
-  if (!fs.existsSync(targetDir)) { try { fs.mkdirSync(targetDir, { recursive: true }); } catch (e) { return { ok: false, blocked: true, reason: 'TARGET_DIR_CREATE_FAILED: ' + e.message }; } }
-  var { runDir, runName, runRoot } = fileMailboxLoop.createRunDir(targetDir);
-  uiEventLog.setRunId(runName);
-  loopRuntimeControl.activeRunId = runName;
-  writeAppStateWithMonitor(Object.assign({}, stateManager.readState(), {
-    activeRunId: runName,
-    activeRunName: runName,
-    activeRunDir: runDir,
-    activeRunRoot: runRoot,
-    activeRunTargetDir: targetDir,
-    lastActiveRunId: runName,
-    lastActiveRunName: runName,
-    lastActiveRunDir: runDir,
-    project_directory: targetDir,
-    target_dir: targetDir,
-    loopState: Object.assign({}, stateManager.readState().loopState || {}, {
-      activeRunId: runName,
-      runId: runName,
-      runName: runName,
-      runDir: runDir,
-      targetDir: targetDir,
-      projectDir: targetDir
-    })
-  }));
-  // W076: Initialize permission state in simple (relaxed) mode
-  var permissionState = autoExecutionGuard.createPermissionState(runDir);
-  var targetDirGuard = autoExecutionGuard.buildTargetDirGuard(targetDir, appRootDir());
-  if (sender) sender.send('terminal:data', 'supervisor', '[W073] Run directory: ' + runDir + '\r\n');
-  fileMailboxLoop.writeTextFile(path.join(runDir, 'user_goal.md'), projectPlan || '(empty)');
-  var sched = fileMailboxLoop.createSchedulerState(runDir, targetDir, projectPlan, decomposePrompt, { plannedRounds: plannedRounds, watchdogSoftLimit: watchdogSoftLimit, executionMode: executionMode });
-  function schedulerUiPatch(extra) {
-    extra = extra || {};
-    var dispatch = sched.lastBuilderPromptDispatch || {};
-    return Object.assign({
-      plannedRounds: sched.plannedRounds || plannedRounds || null,
-      executionRound: sched.executionRound || sched.currentRound || 0,
-      planStep: sched.currentPlanStepId || '',
-      reviewTarget: sched.reviewTarget || sched.currentPlanStepId || '',
-      extended: Boolean(sched.extended),
-      extendedReason: sched.extendedReason || '',
-      verificationStatus: sched.verificationStatus || '',
-      promptSource: dispatch.promptSource || ''
-    }, extra);
-  }
-  fileMailboxLoop.persistSchedulerState(runDir, sched);
-  loopRuntimeControl.running = true;
-  loopRuntimeControl.paused = false;
-  loopRuntimeControl.stopRequested = false;
-  loopRuntimeControl.activeKind = 'file-mailbox';
-  loopRuntimeControl.activeRunId = runName;
-  if (sender) sender.send('terminal:data', 'supervisor', '[W073] Loop running. Worker=' + workerProviderId + ' Reviewer=' + reviewerProviderId + '\r\n');
-  sched.phase = 'PLANNING';
-  fileMailboxLoop.persistSchedulerState(runDir, sched);
-  updateLoopState(schedulerUiPatch({ status: 'RUNNING', roundId: 0, maxRounds: sched.plannedRounds || watchdogSoftLimit, phase: 'PLANNING', recentAudit: '-', failureCount: 0, targetDir }));
-  try {
-    var stepInfo = fileMailboxLoop.getNextStepInfo(sched);
-    if (!stepInfo) throw new Error('NO_STEP_INFO_FOR_PLANNING');
-    var stepDir = fileMailboxLoop.getStepDir(runDir, stepInfo.stepName);
-    fileMailboxLoop.ensureDirFor(stepDir);
-    var planningInput = fileMailboxLoop.buildPlanningInput(targetDir, projectPlan, decomposePrompt, stepDir);
-    fileMailboxLoop.writeInputMd(stepDir, planningInput);
-    if (sender) sender.send('terminal:data', 'supervisor', '[W073] Step: ' + stepInfo.stepName + ' | input.md written\r\n');
-    var planExecutionMode = canUsePtyPromptResultFile(reviewerProviderId, reviewerCap) ? 'pty_prompt_resultfile' : 'oneshot';
-    sendStepHeader(sender, 'auditor', stepInfo.stepName, path.join(stepDir, 'input.md'), path.join(stepDir, 'result.json'), reviewerProviderId, planExecutionMode);
-    var planResult;
-    if (planExecutionMode === 'pty_prompt_resultfile') {
-      planResult = await runPtyPromptResultFileStep({ role: 'auditor', providerId: reviewerProviderId, commandPath: reviewerCap ? reviewerCap.commandPath || '' : '', inputPath: path.join(stepDir, 'input.md'), outputDir: stepDir, expectedResultPath: path.join(stepDir, 'result.json'), targetDir: targetDir, timeoutMs: 300000, sender: sender, stepName: stepInfo.stepName, executionMode: 'pty_prompt_resultfile', providerCap: reviewerCap });
-    } else {
-      planResult = await runOneShotProviderTask({ role: 'auditor', provider: reviewerProviderId, inputPath: path.join(stepDir, 'input.md'), outputDir: stepDir, expectedResultPath: path.join(stepDir, 'result.json'), timeoutMs: 300000, workspaceDir: stateManager.workspaceDir, projectDir: targetDir,
-        onStdout: function(data) { if (sender) sender.send('terminal:data', 'auditor', data); },
-        onStatus: function(msg) { if (sender) sender.send('terminal:data', 'supervisor', '[W073] ' + msg + '\r\n'); }
-      });
-    }
-    if (planResult.stdout) fileMailboxLoop.writeStdoutTxt(stepDir, planResult.stdout);
-    if (planResult.stderr) fileMailboxLoop.writeStderrTxt(stepDir, planResult.stderr);
-    var planResultJson = fileMailboxLoop.readResultJsonForRun(runDir, stepDir);
-    if (!planResultJson && planResult.resultJson) { planResultJson = planResult.resultJson;
-      fileMailboxLoop.writeTextFile(path.join(stepDir, 'result.json'), JSON.stringify(planResultJson, null, 2)); }
-    if (!planResultJson) {
-      var blockedFallback = { type: 'auditor_plan', status: 'BLOCKED', project_plan: '', decompose_plan: '', done_criteria: '', first_builder_prompt: '', risk_or_blockers: 'PLANNING_FAILED_NO_RESULT_JSON', error_code: planResult.errorCode || 'UNKNOWN' };
-      fileMailboxLoop.writeTextFile(path.join(stepDir, 'result.json'), JSON.stringify(blockedFallback, null, 2));
-      planResultJson = blockedFallback;
-    }
-
-    // W067-FIX5: Write step diagnostics.json
-    fileMailboxLoop.writeStepDiagnostics(stepDir, {
-      stepName: '00_auditor_plan',
-      role: 'auditor',
-      providerId: planResult.providerId,
-      executionMode: planResult.executionMode || planExecutionMode,
-      commandPath: planResult.providerPath || '',
-      command: planResult.command || '',
-      commandUsed: planResult.commandUsed || '',
-      exitCode: planResult.exitCode,
-      providerNormalized: planResult.providerNormalized,
-      providerRaw: planResult.providerRaw,
-      errorCode: planResult.errorCode,
-      error: planResult.error,
-      durationMs: planResult.durationMs,
-      stdoutSize: (planResult.stdout || '').length,
-      stderrSize: (planResult.stderr || '').length,
-      stdoutExcerpt: (planResult.stdout || '').slice(0, 500),
-      stderrExcerpt: (planResult.stderr || '').slice(0, 500),
-      resultExists: planResult.resultExists,
-      parsedJson: planResult.parsedJson,
-      resultStatus: planResultJson ? (planResultJson.status || 'UNKNOWN') : 'NO_RESULT',
-      cwdUsed: planResult.cwdUsed,
-      spawnDiag: planResult.spawnDiag,
-      capability: planResult.capability,
-      displayEventsCount: 1,
-      terminalOutputCaptured: true
-    });
-
-    if (sender) {
-      var resultShort = planResultJson ? JSON.stringify(planResultJson).slice(0, 250) : 'MISSING_AFTER_FALLBACK';
-      sender.send('terminal:data', 'supervisor', '[W067] Auditor planning result: ' + resultShort + '\r\n');
-      // W067-FIX2: Log provider diagnostics
-      var diag = [];
-      if (planResult.providerRaw) diag.push('raw=' + planResult.providerRaw);
-      if (planResult.providerNormalized) diag.push('normalized=' + planResult.providerNormalized);
-      if (planResult.providerPath) diag.push('commandPath=' + planResult.providerPath);
-      if (planResult.registryKeys) diag.push('registryKeys=' + JSON.stringify(planResult.registryKeys));
-      if (planResult.errorCode) diag.push('errorCode=' + planResult.errorCode);
-      if (planResult.commandUsed) diag.push('command=' + planResult.commandUsed.slice(0, 200));
-      if (planResult.cwdUsed) diag.push('cwd=' + planResult.cwdUsed);
-      if (planResult.parsedJson !== undefined) diag.push('parsedJson=' + planResult.parsedJson);
-      if (diag.length > 0) {
-        sender.send('terminal:data', 'supervisor', '[W067] Provider diagnostics: ' + diag.join(' | ') + '\r\n');
-      }
-      if (planResult.errorCode && sender) {
-        sender.send('terminal:data', 'supervisor', '[W067] Error code: ' + planResult.errorCode + ' | Error: ' + (planResult.error || '') + '\r\n');
-      }
-    }
-
-    // W067-FIX1: Validate and feed into scheduler
-    var planValidation = fileMailboxLoop.validateAuditorPlanResult(planResultJson || {});
-    if (!planValidation.valid) {
-      if (sender) sender.send('terminal:data', 'supervisor', '[W067] Plan validation FAILED: ' + planValidation.reason + '\r\n');
-      sched = fileMailboxLoop.decideNextPhase(sched, null);
-    } else {
-      sched = fileMailboxLoop.decideNextPhase(sched, planResultJson);
-    }
-
-    fileMailboxLoop.persistSchedulerState(runDir, sched);
-
-    // W071: [DIRECT] step end for planning
-    var planStatus = planResultJson ? (planResultJson.status || 'UNKNOWN') : 'NO_RESULT';
-    sendStepEnd(sender, 'auditor', '00_auditor_plan', planStatus, planResult.durationMs);
-
-    if (sched.phase === 'BLOCKED' || sched.phase === 'HUMAN_REQUIRED' || sched.phase === 'DONE') {
-      if (sender) {
-        var reason = sched.blockedReason || 'planning phase ended: ' + sched.phase;
-        sender.send('terminal:data', 'supervisor', '[W067] Loop terminated before Builder: ' + reason + '\r\n');
-      }
-      return finalizeMailboxLoop();
-    }
-
-    // W067-FIX1: Explicit guard - Builder must not start if planning not PLAN_READY
-    if (!sched.planResult || sched.planResult.status !== 'PLAN_READY' || !sched.planResult.first_builder_prompt) {
-      if (sender) {
-        sender.send('terminal:data', 'supervisor', '[W067] BUILDER_GUARD: planning not PLAN_READY or first_builder_prompt missing. Blocking.\r\n');
-      }
-      sched.phase = 'HUMAN_REQUIRED';
-      sched.humanRequired = true;
-      sched.blockedReason = 'BUILDER_NOT_STARTED: plan_status=' + (sched.planResult ? sched.planResult.status : 'MISSING');
-      fileMailboxLoop.persistSchedulerState(runDir, sched);
-      return finalizeMailboxLoop();
-    }
-
-    // ---- MAIN BUILDER-AUDITOR LOOP ----
-    while (sched.phase !== 'DONE' && sched.phase !== 'BLOCKED' && sched.phase !== 'HUMAN_REQUIRED' && !loopRuntimeControl.stopRequested) {
-      stepInfo = fileMailboxLoop.getNextStepInfo(sched);
-      if (!stepInfo) break;
-
-      var currentStepDir = fileMailboxLoop.getStepDir(runDir, stepInfo.stepName);
-      fileMailboxLoop.ensureDirFor(currentStepDir);
-
-      if (stepInfo.phase === 'builder_round') {
-        // ---- BUILDER ROUND ----
-        var builderStepDir = currentStepDir;
-        var builderStepName = stepInfo.stepName;
-        var builderPrompt = fileMailboxLoop.getBuilderPromptForRound(sched);
-        var builderDispatch = sched.lastBuilderPromptDispatch || {};
-        var builderInput = fileMailboxLoop.buildBuilderInput(targetDir, sched.currentRound, builderPrompt, currentStepDir, {
-          planStep: stepInfo.planStep || sched.currentPlanStepId || '',
-          planStepTitle: sched.currentPlanStep && sched.currentPlanStep.title || '',
-          promptSource: builderDispatch.promptSource || '',
-          sourceReviewRound: builderDispatch.sourceReviewRound || 0,
-          sourcePlanStep: builderDispatch.sourcePlanStep || sched.currentPlanStepId || ''
-        });
-        fileMailboxLoop.writeInputMd(currentStepDir, builderInput);
-
-        updateLoopState(schedulerUiPatch({ status: 'RUNNING', roundId: sched.currentRound, maxRounds: sched.plannedRounds || watchdogSoftLimit, phase: 'BUILDER_ROUND', recentAudit: '-', failureCount: 0, targetDir }));
-        if (sender) sender.send('terminal:data', 'supervisor', '[W071] Step: ' + stepInfo.stepName + ' | input.md written | round=' + sched.currentRound + ' | mode=' + executionMode + '\r\n');
-
-        // W076: Send slot status - Worker step starting
-        sendSlotStepStart('worker', workerProviderId, builderStepName, sched.currentRound, null, '');
-        sendSlotStatus('worker', { phase: 'RUNNING', currentAction: 'Worker 运行中 (' + workerProviderId + ')', stepName: builderStepName, round: sched.currentRound, provider: workerProviderId });
-
-        // W071: [DIRECT] step header for builder
-        sendStepHeader(sender, 'builder', stepInfo.stepName, path.join(currentStepDir, 'input.md'), path.join(currentStepDir, 'result.json'), workerProviderId, executionMode);
-
-        var builderResult;
-        if (executionMode === 'pty_prompt_resultfile' && workerCap) {
-          // W073-FIX7: PTY prompt result file adapter for non-Claude auto
-          builderResult = await runPtyPromptResultFileStep({
-            role: 'builder',
-            providerId: workerProviderId,
-            commandPath: workerCap.commandPath || '',
-            inputPath: path.join(currentStepDir, 'input.md'),
-            outputDir: currentStepDir,
-            expectedResultPath: path.join(currentStepDir, 'result.json'),
-            targetDir: targetDir,
-            timeoutMs: 300000,
-            sender: sender,
-            stepName: stepInfo.stepName,
-            executionMode: 'pty_prompt_resultfile',
-            providerCap: workerCap
-          });
-        } else if (executionMode === 'direct_visible_pty' && workerCap && workerCap.directVisiblePtyReady) {
-          builderResult = await runDirectRelayStep({
-            role: 'builder',
-            providerId: workerProviderId,
-            commandPath: workerCap.commandPath || '',
-            inputPath: path.join(currentStepDir, 'input.md'),
-            outputDir: currentStepDir,
-            expectedResultPath: path.join(currentStepDir, 'result.json'),
-            targetDir: targetDir,
-            timeoutMs: 300000,
-            sender: sender,
-            stepName: stepInfo.stepName,
-            executionMode: 'direct_visible_pty'
-          });
-        } else {
-          // W067: One-shot mode (legacy, still available for headless)
-          builderResult = await runOneShotProviderTask({
-            role: 'builder',
-            provider: workerProviderId,
-            inputPath: path.join(currentStepDir, 'input.md'),
-            outputDir: currentStepDir,
-            expectedResultPath: path.join(currentStepDir, 'result.json'),
-            timeoutMs: 300000,
-            workspaceDir: stateManager.workspaceDir,
-            projectDir: targetDir,
-            onStdout: function(data) {
-              if (sender) sender.send('terminal:data', 'builder', data);
-              fileMailboxLoop.writeStdoutTxt(currentStepDir, fileMailboxLoop.readTextFile(path.join(currentStepDir, 'stdout.txt')) + data);
-            },
-            onStderr: function(data) {
-              fileMailboxLoop.writeStderrTxt(currentStepDir, fileMailboxLoop.readTextFile(path.join(currentStepDir, 'stderr.txt')) + data);
-            },
-            onStatus: function(msg) {
-              if (sender) sender.send('terminal:data', 'supervisor', '[W067] ' + msg + '\r\n');
-            }
-          });
-        }
-
-        if (builderResult.stdout) fileMailboxLoop.writeStdoutTxt(currentStepDir, builderResult.stdout);
-        if (builderResult.stderr) fileMailboxLoop.writeStderrTxt(currentStepDir, builderResult.stderr);
-
-        var builderResultJson = fileMailboxLoop.readResultJsonForRun(runDir, currentStepDir) || builderResult.resultJson;
-
-        // W067-FIX3: Normalize builder result before validation (auto-fill target_dir)
-        if (builderResultJson) {
-          builderResultJson = fileMailboxLoop.normalizeBuilderResult(builderResultJson, sched);
-          fileMailboxLoop.writeTextFile(path.join(currentStepDir, 'result.json'), JSON.stringify(builderResultJson, null, 2));
-        }
-
-        if (!builderResultJson && builderResult.resultJson) {
-          builderResultJson = fileMailboxLoop.normalizeBuilderResult(builderResult.resultJson, sched);
-          fileMailboxLoop.writeTextFile(path.join(currentStepDir, 'result.json'), JSON.stringify(builderResultJson, null, 2));
-        }
-
-        // W071-FIX: If no result.json from direct relay or pty_prompt_resultfile, write BLOCKED fallback
-        if (!builderResultJson && (executionMode === 'direct_visible_pty' || executionMode === 'pty_prompt_resultfile')) {
-          var builderBlockedFallback = {
-            type: 'builder_result',
-            round: sched.currentRound,
-            status: 'BLOCKED',
-            target_dir: targetDir,
-            files_changed: [],
-            commands_run: [],
-            test_result: { ran: false, passed: false, summary: '' },
-            summary: '',
-            known_issues: [builderResult.errorCode || 'DIRECT_RELAY_RESULT_JSON_NOT_FOUND'],
-            _blocked_due_to_pty_step: true
-          };
-          fileMailboxLoop.writeTextFile(path.join(currentStepDir, 'result.json'), JSON.stringify(builderBlockedFallback, null, 2));
-          builderResultJson = builderBlockedFallback;
-        }
-
-        // W067-FIX5: Write builder step diagnostics.json
-        fileMailboxLoop.writeStepDiagnostics(currentStepDir, {
-          stepName: stepInfo.stepName,
-          role: 'builder',
-          executionRound: stepInfo.executionRound || sched.executionRound || sched.currentRound,
-          planStep: stepInfo.planStep || sched.currentPlanStepId || '',
-          reviewTarget: sched.reviewTarget || sched.currentPlanStepId || '',
-          promptSource: builderDispatch.promptSource || '',
-          promptRejected: Boolean(builderDispatch.promptRejected),
-          conflictReason: builderDispatch.conflictReason || '',
-          sourceReviewRound: builderDispatch.sourceReviewRound || 0,
-          sourcePlanStep: builderDispatch.sourcePlanStep || sched.currentPlanStepId || '',
-          providerId: builderResult.providerId,
-          executionMode: builderResult.executionMode || executionMode,
-          commandPath: builderResult.providerPath || builderResult.commandPath || '',
-          command: builderResult.command || '',
-          commandUsed: builderResult.commandUsed || '',
-          exitCode: builderResult.exitCode,
-          providerNormalized: builderResult.providerNormalized,
-          providerRaw: builderResult.providerRaw,
-          errorCode: builderResult.errorCode,
-          error: builderResult.error,
-          durationMs: builderResult.durationMs,
-          stdoutSize: (builderResult.stdout || '').length,
-          stderrSize: (builderResult.stderr || '').length,
-          stdoutExcerpt: (builderResult.stdout || '').slice(0, 500),
-          stderrExcerpt: (builderResult.stderr || '').slice(0, 500),
-          transcriptPath: builderResult.transcriptPath || null,
-          combinedPtyTranscript: builderResult.executionMode === 'direct_visible_pty',
-          providerPid: builderResult.providerPid || null,
-          instructionSent: builderResult.instructionSent || false,
-          resultExists: builderResult.resultExists,
-          parsedJson: builderResult.parsedJson,
-          resultStatus: builderResultJson ? (builderResultJson.status || 'UNKNOWN') : 'NO_RESULT',
-          cwdUsed: builderResult.cwdUsed,
-          spawnDiag: builderResult.spawnDiag,
-          capability: builderResult.capability,
-          fileVerification: builderResultJson ? builderResultJson._fileVerification : null,
-          displayEventsCount: 2,
-          terminalOutputCaptured: true,
-          protocolPollution: builderResultJson ? Boolean(builderResultJson._protocolPollution && builderResultJson._protocolPollution.polluted) : false
-        });
-
-        // W067-FIX4: Log builder spawn + diagnostics
-        if (sender) {
-          var bd = [];
-          if (builderResult.spawnDiag) {
-            var sd = builderResult.spawnDiag;
-            bd.push('cmdPath=' + (sd.originalCommandPath || '').slice(-60));
-            bd.push('kind=' + sd.commandKind);
-            bd.push('cmdExe=' + sd.usedCmdExeWrapper);
-            bd.push('cwd=' + sd.cwdUsedForSpawn);
-          }
-          if (builderResult.commandUsed) bd.push('cmd=' + builderResult.commandUsed.slice(0, 120));
-          bd.push('parsedJson=' + builderResult.parsedJson);
-          if (builderResult.exitCode !== undefined) bd.push('exitCode=' + builderResult.exitCode);
-          if (builderResult.errorCode) bd.push('errorCode=' + builderResult.errorCode);
-          if (builderResult.spawnDiag && builderResult.spawnDiag.spawnErrorMessage) bd.push('spawnErr=' + builderResult.spawnDiag.spawnErrorMessage);
-          sender.send('terminal:data', 'supervisor', '[W067] Builder spawn diag: ' + bd.join(' | ') + '\r\n');
-        }
-
-        sched = fileMailboxLoop.decideNextPhase(sched, builderResultJson);
-        fileMailboxLoop.persistSchedulerState(runDir, sched);
-        // W074-FIX3: Log worker result ingestion
-        uiEventLog.log({ level: 'info', eventType: 'worker_result_ingested', source: 'scheduler', slotId: 'worker', providerId: workerProviderId, message: 'Builder round ' + sched.currentRound + ' result ingested', data: { status: builderResultJson ? builderResultJson.status : 'UNKNOWN', builderResultsCount: (sched.builderResults || []).length } });
-        // W076: Send slot status - Worker result ingested
-        sendSlotResultIngested('worker', workerProviderId, builderStepName, sched.currentRound, builderResultJson ? builderResultJson.status : 'UNKNOWN', builderStepDir);
-        if (sched.phase === 'AUDITOR_REVIEW') {
-          sendSlotDispatchNext('worker', workerProviderId, sched.currentRound, 'Reviewer');
-        }
-
-        // W071: [DIRECT] step end for builder
-        var bStatus = builderResultJson ? (builderResultJson.status || 'UNKNOWN') : 'NO_RESULT';
-        sendStepEnd(sender, 'builder', stepInfo.stepName, bStatus, builderResult.durationMs);
-
-        if (sender) {
-          var bResultShort = builderResultJson ? JSON.stringify({
-            type: builderResultJson.type, status: builderResultJson.status,
-            target_dir: builderResultJson.target_dir, files_changed: builderResultJson.files_changed,
-            _normalizedByApp: builderResultJson._normalizedByApp,
-            _fileVerification: builderResultJson._fileVerification
-          }).slice(0, 350) : 'MISSING';
-          sender.send('terminal:data', 'supervisor', '[W067] Builder round ' + sched.currentRound + ' result: ' + bResultShort + ' | phase=' + sched.phase + '\r\n');
-          if (builderResultJson && builderResultJson._fileVerification && !builderResultJson._fileVerification.ok) {
-            sender.send('terminal:data', 'supervisor', '[W067] FILE CHECK FAILED: ' + JSON.stringify(builderResultJson._fileVerification.results) + '\r\n');
-          }
-        }
-
-      } else if (stepInfo.phase === 'auditor_review' || stepInfo.phase === 'verification_review') {
-        // ---- AUDITOR REVIEW ----
-        var isVerificationReview = stepInfo.phase === 'verification_review';
-        var lastBuilderResult = sched.builderResults[sched.builderResults.length - 1];
-        var builderResultStr = lastBuilderResult ? JSON.stringify(lastBuilderResult, null, 2) : '(empty)';
-        var auditorInput = fileMailboxLoop.buildAuditorReviewInput(
-          targetDir,
-          sched.currentRound,
-          sched.projectPlan,
-          sched.decomposePrompt || '',
-          sched.planResult ? sched.planResult.done_criteria || '' : '',
-          builderResultStr,
-          currentStepDir,
-          {
-            executionRound: stepInfo.executionRound || sched.executionRound || sched.currentRound,
-            planStep: stepInfo.planStep || sched.currentPlanStepId || '',
-            reviewTarget: stepInfo.reviewTarget || sched.reviewTarget || sched.currentPlanStepId || '',
-            verificationReport: isVerificationReview ? sched.pendingVerificationReport || sched.lastVerificationReport || null : null
-          }
-        );
-        fileMailboxLoop.writeInputMd(currentStepDir, auditorInput);
-
-        updateLoopState(schedulerUiPatch({ status: 'RUNNING', roundId: sched.currentRound, maxRounds: sched.plannedRounds || watchdogSoftLimit, phase: isVerificationReview ? 'VERIFICATION_REVIEW' : 'AUDITOR_REVIEW', recentAudit: '-', failureCount: 0, targetDir }));
-        if (sender) sender.send('terminal:data', 'supervisor', '[W071] Step: ' + stepInfo.stepName + ' | round=' + sched.currentRound + ' | mode=' + executionMode + '\r\n');
-        // W076: Send slot status - Reviewer step starting
-        sendSlotStepStart('reviewer', reviewerProviderId, stepInfo.stepName, sched.currentRound, null, '');
-        sendSlotStatus('reviewer', { phase: 'RUNNING', currentAction: 'Reviewer 审查中 (' + reviewerProviderId + ')', stepName: stepInfo.stepName, round: sched.currentRound, provider: reviewerProviderId });
-        // W074-FIX3: Log reviewer dispatch
-        uiEventLog.log({ level: 'info', eventType: isVerificationReview ? 'verification_reviewer_dispatched' : 'reviewer_dispatched', source: 'scheduler', slotId: 'reviewer', providerId: reviewerProviderId, message: 'Dispatching reviewer for round ' + sched.currentRound, data: { round: sched.currentRound, reviewerProvider: reviewerProviderId, reviewTarget: stepInfo.reviewTarget || '' } });
-
-        // W073-FIX7: Use pty_prompt_resultfile only when the reviewer capability supports it.
-        var revReviewMode = canUsePtyPromptResultFile(reviewerProviderId, reviewerCap) ? 'pty_prompt_resultfile' : 'oneshot';
-
-        // W071: [DIRECT] step header for auditor review
-        sendStepHeader(sender, 'auditor', stepInfo.stepName, path.join(currentStepDir, 'input.md'), path.join(currentStepDir, 'result.json'), reviewerProviderId, revReviewMode);
-
-        // W080-FIX1: Auditor review with schema invalid auto-retry (max 3)
-        var auditResultJson = null;
-        var auditResult = null;
-        var auditAttempt = 0;
-        var maxAuditRetries = 3;
-        var auditRetryCount = 0;
-        var auditInvalidEvents = [];
-        var originalStepDir = currentStepDir;
-        var originalStepName = stepInfo.stepName;
-
-        while (auditAttempt <= maxAuditRetries && !auditResultJson) {
-          var attemptStepDir = auditAttempt === 0 ? originalStepDir : path.join(runDir, originalStepName + '_retry_' + String(auditAttempt).padStart(2, '0'));
-          var attemptResultPath = path.join(attemptStepDir, 'result.json');
-          fileMailboxLoop.ensureDirFor(attemptStepDir);
-
-          if (auditAttempt > 0) {
-            // Build retry input with error feedback
-            var retryInput = fileMailboxLoop.buildAuditorReviewInput(targetDir, sched.currentRound, sched.projectPlan, sched.decomposePrompt || '', sched.planResult ? sched.planResult.done_criteria || '' : '', builderResultStr, attemptStepDir, {
-              executionRound: stepInfo.executionRound || sched.executionRound || sched.currentRound,
-              planStep: stepInfo.planStep || sched.currentPlanStepId || '',
-              reviewTarget: stepInfo.reviewTarget || sched.reviewTarget || sched.currentPlanStepId || '',
-              verificationReport: isVerificationReview ? sched.pendingVerificationReport || sched.lastVerificationReport || null : null
-            });
-            var correctionNote = '\n\n=== CORRECTION: YOUR LAST RESULT WAS INVALID ===\n';
-            correctionNote += '上一次你写出的 result.json 类型错误。\n';
-            correctionNote += '错误类型：' + (auditResultJson ? (auditResultJson.type || 'unknown') : 'no result') + '\n';
-            correctionNote += '你必须只写 type="auditor_review"，不是 builder_result。\n';
-            correctionNote += '你必须包含 audit_result、done、findings、next_builder_prompt 字段。\n';
-            retryInput += '\n' + correctionNote;
-            fileMailboxLoop.writeInputMd(attemptStepDir, retryInput);
-
-            if (sender) sender.send('terminal:data', 'supervisor', '[W080] Auditor retry ' + auditAttempt + '/' + maxAuditRetries + '\r\n');
-            uiEventLog.log({ level: 'warn', eventType: 'auditor_retry_dispatched', source: 'scheduler', slotId: 'reviewer', providerId: reviewerProviderId, message: 'Retry ' + auditAttempt + '/' + maxAuditRetries, data: { retryCount: auditAttempt, maxRetries: maxAuditRetries } });
-          }
-
-          if (revReviewMode === 'pty_prompt_resultfile') {
-            auditResult = await runPtyPromptResultFileStep({
-              role: 'auditor', providerId: reviewerProviderId,
-              commandPath: reviewerCap ? reviewerCap.commandPath || '' : '',
-              inputPath: path.join(attemptStepDir, 'input.md'),
-              outputDir: attemptStepDir,
-              expectedResultPath: attemptResultPath,
-              targetDir: targetDir,
-              timeoutMs: 300000,
-              sender: sender,
-              stepName: originalStepName + (auditAttempt > 0 ? '_retry_' + String(auditAttempt).padStart(2, '0') : ''),
-              executionMode: 'pty_prompt_resultfile',
-              providerCap: reviewerCap
-            });
-          } else {
-            auditResult = await runOneShotProviderTask({
-              role: 'auditor',
-              provider: reviewerProviderId,
-              inputPath: path.join(attemptStepDir, 'input.md'),
-              outputDir: attemptStepDir,
-              expectedResultPath: attemptResultPath,
-              timeoutMs: 300000,
-              workspaceDir: stateManager.workspaceDir,
-              projectDir: targetDir,
-              onStdout: function(data) { if (sender) sender.send('terminal:data', 'auditor', data); },
-              onStatus: function(msg) { if (sender) sender.send('terminal:data', 'supervisor', '[W073] ' + msg + '\r\n'); }
-            });
-          }
-
-          if (auditAttempt > 0) {
-            if (auditResult.stdout) fileMailboxLoop.writeStdoutTxt(attemptStepDir, auditResult.stdout);
-            if (auditResult.stderr) fileMailboxLoop.writeStderrTxt(attemptStepDir, auditResult.stderr);
-          }
-
-          auditResultJson = fileMailboxLoop.readResultJsonForRun(runDir, attemptStepDir) || auditResult.resultJson;
-
-          if (auditResultJson) {
-            // Validate schema
-            var validation = fileMailboxLoop.validateAuditorReviewResult(auditResultJson);
-            if (!validation.valid) {
-              // Save invalid result as evidence
-              fileMailboxLoop.writeTextFile(path.join(attemptStepDir, 'invalid_result.json'), JSON.stringify(auditResultJson, null, 2));
-              fileMailboxLoop.writeStepDiagnostics(attemptStepDir, {
-                stepName: originalStepName + (auditAttempt > 0 ? '_retry_' + String(auditAttempt).padStart(2, '0') : ''),
-                role: 'auditor', providerId: auditResult.providerId,
-                audit_schema_invalid: true,
-                retry_count: auditAttempt,
-                max_retries: maxAuditRetries,
-                invalid_reason: validation.reason,
-                invalid_type: auditResultJson.type || 'unknown'
-              });
-              uiEventLog.log({ level: 'warn', eventType: 'auditor_result_invalid', source: 'scheduler', slotId: 'reviewer', providerId: reviewerProviderId, message: 'Invalid auditor result: ' + validation.reason, data: { attempt: auditAttempt, reason: validation.reason, type: auditResultJson.type } });
-
-              auditInvalidEvents.push({ attempt: auditAttempt, reason: validation.reason, type: auditResultJson.type });
-              auditResultJson = null;
-              auditAttempt++;
-              auditRetryCount = auditAttempt;
-              if (auditAttempt > maxAuditRetries) {
-                if (sender) sender.send('terminal:data', 'supervisor', '[W080] Auditor retries exhausted (' + maxAuditRetries + '/' + maxAuditRetries + ')\r\n');
-                uiEventLog.log({ level: 'error', eventType: 'auditor_retry_exhausted', source: 'scheduler', slotId: 'reviewer', providerId: reviewerProviderId, message: 'Auditor retries exhausted after ' + maxAuditRetries + ' attempts' });
-              }
-              continue;
-            }
-            // Valid result — keep it
-            if (!fileMailboxLoop.readResultJsonForRun(runDir, attemptStepDir)) {
-              fileMailboxLoop.writeTextFile(path.join(attemptStepDir, 'result.json'), JSON.stringify(auditResultJson, null, 2));
-            }
-          } else {
-            auditAttempt++;
-            auditRetryCount = auditAttempt;
-          }
-        }
-
-        // Use the last attempt's stepDir for diagnostics
-        currentStepDir = auditAttempt === 0 ? originalStepDir : path.join(runDir, originalStepName + '_retry_' + String(auditAttempt - 1).padStart(2, '0'));
-        if (auditAttempt === 0) currentStepDir = originalStepDir;
-
-        // W067-FIX5: Write auditor step diagnostics.json
-        fileMailboxLoop.writeStepDiagnostics(currentStepDir, {
-          stepName: stepInfo.stepName,
-          role: 'auditor',
-          executionRound: stepInfo.executionRound || sched.executionRound || sched.currentRound,
-          planStep: stepInfo.planStep || sched.currentPlanStepId || '',
-          reviewTarget: stepInfo.reviewTarget || sched.reviewTarget || sched.currentPlanStepId || '',
-          verificationReport: isVerificationReview ? sched.pendingVerificationReport || sched.lastVerificationReport || null : null,
-          providerId: auditResult.providerId,
-          executionMode: auditResult.executionMode || revReviewMode,
-          commandPath: auditResult.providerPath || auditResult.commandPath || '',
-          command: auditResult.command || '',
-          commandUsed: auditResult.commandUsed || '',
-          exitCode: auditResult.exitCode,
-          providerNormalized: auditResult.providerNormalized,
-          providerRaw: auditResult.providerRaw,
-          errorCode: auditResult.errorCode,
-          error: auditResult.error,
-          durationMs: auditResult.durationMs,
-          stdoutSize: (auditResult.stdout || '').length,
-          stderrSize: (auditResult.stderr || '').length,
-          stdoutExcerpt: (auditResult.stdout || '').slice(0, 500),
-          stderrExcerpt: (auditResult.stderr || '').slice(0, 500),
-          resultExists: auditResult.resultExists,
-          parsedJson: auditResult.parsedJson,
-          resultStatus: auditResultJson ? (auditResultJson.audit_result || 'UNKNOWN') : 'NO_RESULT',
-          cwdUsed: auditResult.cwdUsed,
-          spawnDiag: auditResult.spawnDiag,
-          capability: auditResult.capability,
-          displayEventsCount: 2,
-          terminalOutputCaptured: true
-        });
-
-        var auditText = auditResultJson ? String(auditResultJson.audit_result || 'UNKNOWN') : 'MISSING';
-        var doneText = auditResultJson ? String(auditResultJson.done || 'false') : 'false';
-        updateLoopState(schedulerUiPatch({ status: 'RUNNING', roundId: sched.currentRound, maxRounds: sched.plannedRounds || watchdogSoftLimit, phase: isVerificationReview ? 'VERIFICATION_REVIEW' : 'AUDITOR_REVIEW', recentAudit: auditText, failureCount: 0, targetDir }));
-
-        sched = fileMailboxLoop.decideNextPhase(sched, auditResultJson);
-        fileMailboxLoop.persistSchedulerState(runDir, sched);
-        if (auditResultJson && auditResultJson._prematureDoneRejected) {
-          uiEventLog.log({ level: 'warn', eventType: 'premature_done_rejected', source: 'scheduler', slotId: 'reviewer', providerId: reviewerProviderId, message: 'Reviewer DONE was rejected: ' + (auditResultJson._prematureDoneReason || 'UNKNOWN'), data: sched.lastPrematureDoneRejection || {} });
-          if (sender) {
-            sender.send('terminal:data', 'supervisor', '[W083] premature_done_rejected: ' + (auditResultJson._prematureDoneReason || 'UNKNOWN') + '\r\n');
-          }
-        }
-        // W074-FIX3: Log auditor result ingestion
-        uiEventLog.log({ level: 'info', eventType: 'auditor_result_ingested', source: 'scheduler', slotId: 'reviewer', providerId: reviewerProviderId, message: 'Reviewer round ' + sched.currentRound + ' result ingested', data: { auditResult: auditResultJson ? (auditResultJson.audit_result || 'UNKNOWN') : 'UNKNOWN', done: auditResultJson ? String(auditResultJson.done) : 'false', auditorResultsCount: (sched.auditorResults || []).length } });
-        // W076: Send slot status - Reviewer result ingested
-        sendSlotResultIngested('reviewer', reviewerProviderId, stepInfo.stepName, sched.currentRound, auditResultJson ? (auditResultJson.audit_result || 'UNKNOWN') : 'UNKNOWN', currentStepDir);
-        if (sched.phase === 'DONE' && sched.done) {
-          sendSlotDone('reviewer', reviewerProviderId, stepInfo.stepName, sched.currentRound, auditResult.durationMs, 'DONE', currentStepDir);
-          // W078-FIX: Worker DONE uses builderStepDir/builderStepName (NOT currentStepDir which is Reviewer's)
-          sendSlotDone('worker', workerProviderId, builderStepName, sched.currentRound, builderResult ? builderResult.durationMs : 0, 'BUILDER_DONE', builderStepDir);
-        }
-
-        // W071: [DIRECT] step end for auditor review
-        var aStatus = auditResultJson ? (auditResultJson.audit_result || 'UNKNOWN') : 'NO_RESULT';
-        sendStepEnd(sender, 'auditor', stepInfo.stepName, aStatus, auditResult.durationMs);
-
-        if (sender) {
-          sender.send('terminal:data', 'supervisor', '[W067] Auditor review round ' + sched.currentRound + ' result: audit=' + auditText + ' | done=' + doneText + ' | phase=' + sched.phase + '\r\n');
-        }
-
-        // Handle NEXT_ROUND transition
-        if (sched.phase === 'NEXT_ROUND') {
-          sched = fileMailboxLoop.decideNextPhase(sched, null);
-          fileMailboxLoop.persistSchedulerState(runDir, sched);
-        }
-      }
-
-      if (sched.phase === 'DONE' || sched.phase === 'BLOCKED' || sched.phase === 'HUMAN_REQUIRED' || sched.phase === 'RUNTIME_ERROR') break;
-    }
-
-  } catch (error) {
-    if (error.message !== 'LOOP_STOP_REQUESTED') {
-      if (sender) sender.send('terminal:data', 'supervisor', '[W067] LOOP ERROR: ' + error.message + '\r\n');
-    }
-    // W074-FIX3: Distinguish JS runtime errors from genuine human-required conditions
-    var isRuntimeError = error instanceof ReferenceError || error instanceof TypeError ||
-                         (error.message && (/\bis not defined\b/.test(error.message) || /\bis not a function\b/.test(error.message) || /\bCannot read\b/.test(error.message)));
-    sched.phase = isRuntimeError ? 'RUNTIME_ERROR' : 'HUMAN_REQUIRED';
-    sched.humanRequired = !isRuntimeError;
-    sched.blockedReason = error.message;
-    fileMailboxLoop.persistSchedulerState(runDir, sched);
-    uiEventLog.log({ level: 'error', eventType: isRuntimeError ? 'runtime_error' : 'permission_required', source: 'scheduler', message: error.message, data: { errorType: error.name || 'Error', phase: sched.phase } });
-  }
-
-  return finalizeMailboxLoop();
-
-  function finalizeMailboxLoop() {
-    loopRuntimeControl.running = false;
-    loopRuntimeControl.activeKind = '';
-    loopRuntimeControl.activeRunId = '';
-
-    var targetDir = sched.targetDir || '';
-    var actualRounds = sched.actualRounds || sched.currentRound || 0;
-
-    var status = 'FINISHED';
-    if (sched.humanRequired) status = 'HUMAN_REQUIRED';
-    else if (sched.blocked) status = 'BLOCKED';
-    else if (sched.done) status = 'FINISHED';
-    else if (sched.phase === 'RUNTIME_ERROR') status = 'RUNTIME_ERROR';
-
-    var auditResult = '-';
-    var lastAudit = sched.auditorResults[sched.auditorResults.length - 1];
-    if (lastAudit) auditResult = lastAudit.audit_result || '-';
-
-    var displayMaxRounds = sched.watchdogSoftLimit || 50;
-    if (sched.done) displayMaxRounds = sched.currentRound || 1;
-
-    updateLoopState(schedulerUiPatch({
-      status: status,
-      roundId: sched.currentRound || 0,
-      maxRounds: sched.plannedRounds || displayMaxRounds,
-      phase: sched.phase,
-      recentAudit: auditResult,
-      failureCount: 0,
-      targetDir
-    }));
-
-    var latestState = stateManager.readState();
-    var latestLoopState = Object.assign({}, latestState.loopState || {}, {
-      activeRunId: '',
-      runId: runName,
-      runName: runName,
-      runDir: runDir,
-      targetDir: targetDir,
-      projectDir: targetDir,
-      lastActiveRunId: runName
-    });
-    var shouldClearActiveRun = latestState.activeRunId === runName || latestState.activeRunName === runName;
-    writeAppStateWithMonitor(Object.assign({}, latestState, {
-      activeRunId: shouldClearActiveRun ? '' : latestState.activeRunId,
-      activeRunName: shouldClearActiveRun ? '' : latestState.activeRunName || '',
-      activeRunDir: shouldClearActiveRun ? '' : latestState.activeRunDir || '',
-      activeRunRoot: shouldClearActiveRun ? '' : latestState.activeRunRoot || '',
-      activeRunTargetDir: shouldClearActiveRun ? '' : latestState.activeRunTargetDir || '',
-      lastActiveRunId: runName,
-      lastActiveRunName: runName,
-      lastActiveRunDir: runDir,
-      lastActiveRunTargetDir: targetDir,
-      loopState: latestLoopState
-    }));
-    uiEventLog.setRunId('');
-
-    if (sender) {
-      sender.send('terminal:data', 'supervisor', '[W072] Loop ended. Phase: ' + sched.phase + ' | Status: ' + status + ' | Rounds: ' + actualRounds + ' | Mode: ' + executionMode + ' | Slots: Reviewer=' + reviewerProviderId + ' Worker=' + workerProviderId + '\r\n');
-    }
-
-    // W067-FIX5: Write run-level diagnostics.json
-    var stepDirs = [];
-    try {
-      var runEntries = require('fs').readdirSync(runDir, { withFileTypes: true });
-      for (var i = 0; i < runEntries.length; i++) {
-        if (runEntries[i].isDirectory()) stepDirs.push(runEntries[i].name);
-      }
-    } catch (_) {}
-    fileMailboxLoop.writeRunDiagnostics(runDir, {
-      finalPhase: sched.phase,
-      finalStatus: status,
-      executionMode: executionMode,
-      actualRounds: actualRounds,
-      executionRound: sched.executionRound || sched.currentRound || 0,
-      currentPlanStep: sched.currentPlanStepId || '',
-      reviewTarget: sched.reviewTarget || '',
-      plannedRounds: sched.plannedRounds || null,
-      watchdogSoftLimit: sched.watchdogSoftLimit || null,
-      doneReached: sched.done,
-      doneReason: sched.doneByAuditor ? 'auditor_DONE_done_true' : (sched.done ? 'legacy_done' : ''),
-      stopReason: (sched.phase === 'RUNTIME_ERROR') ? ('RUNTIME_ERROR: ' + (sched.blockedReason || '')) : (sched.blockedReason || ''),
-      targetDir: targetDir,
-      planResultStatus: sched.planResult ? sched.planResult.status : '',
-      builderResultsCount: (sched.builderResults || []).length,
-      auditorResultsCount: (sched.auditorResults || []).length,
-      blocked: Boolean(sched.blocked),
-      blockedReason: sched.blockedReason || '',
-      humanRequired: Boolean(sched.humanRequired),
-      stoppedByUser: Boolean(sched.stoppedByUser),
-      doneByAuditor: Boolean(sched.doneByAuditor),
-      doneByEvidence: Boolean(sched.doneByEvidence),
-      falseDonePrevented: Boolean(sched.falseDonePrevented),
-      prematureDoneRejectionsCount: (sched.prematureDoneRejections || []).length,
-      lastPrematureDoneRejection: sched.lastPrematureDoneRejection || null,
-      extended: Boolean(sched.extended),
-      extendedReason: sched.extendedReason || '',
-      extendedModeEventsCount: (sched.extendedModeEvents || []).length,
-      lastExtendedModeEvent: sched.lastExtendedModeEvent || null,
-      verificationStatus: sched.verificationStatus || '',
-      verificationConflict: Boolean(sched.verificationConflict),
-      verificationConflictsCount: (sched.verificationConflicts || []).length,
-      lastVerificationConflict: sched.lastVerificationConflict || null,
-      pendingVerificationReport: sched.pendingVerificationReport || null,
-      lastVerificationReport: sched.lastVerificationReport || null,
-      promptSafetyRejectionsCount: (sched.promptSafetyRejections || []).length,
-      lastPromptSafetyRejection: sched.lastPromptSafetyRejection || null,
-      protocolArtifactPollution: Boolean(sched.protocolArtifactPollution),
-      finalEvidenceVerification: sched.finalEvidenceVerification || null,
-      stepDirs: stepDirs
-    });
-
-    // W074-FIX3: Log loop finished
-    uiEventLog.log({ level: 'info', eventType: 'loop_finished', source: 'scheduler', message: 'Loop finished: ' + status, data: { phase: sched.phase, status: status, actualRounds: actualRounds, builderResultsCount: (sched.builderResults || []).length, auditorResultsCount: (sched.auditorResults || []).length, done: sched.done, blockedReason: sched.blockedReason } });
-
-    return {
-      ok: true,
-      runDir,
-      phase: sched.phase,
-      status: status,
-      actualRounds: actualRounds,
-      currentRound: sched.currentRound,
-      planResult: sched.planResult,
-      builderResults: sched.builderResults,
-      auditorResults: sched.auditorResults,
-      state: stateManager.readState()
-    };
-  }
+async function runOneShotFileMailboxLoop(event, options) {
+  return loopScheduler.run(event, options || {});
 }
+
 
 // ============================================================
 // LEGACY: Old loop functions preserved but not default
@@ -5293,14 +4210,14 @@ ipcMain.handle('state:reset', () => {
 });
 
 // W067: loop:start now uses one-shot file mailbox loop as default
-ipcMain.handle('loop:start', (event, options) => runOneShotFileMailboxLoop(event, options || {}));
+ipcMain.handle('loop:start', (event, options) => loopScheduler.run(event, options || {}));
 
 // LEGACY: old startLoop kept but no longer the default IPC handler
 // ipcMain.handle('loop:start', startLoop);
 
 // LEGACY: runOneRound kept but not used by default path
 ipcMain.handle('loop:runOneRound', async (event, options) => {
-  return runAuditorDirectWatchLoopRound(event, options || {});
+  return runOneRound(event, options || {});
 });
 ipcMain.handle('loop:pause', pauseLoop);
 ipcMain.handle('loop:resume', resumeLoop);
@@ -5320,19 +4237,35 @@ ipcMain.handle('supervisor:get-monitor-interval', () => {
   const state = readSupervisorMonitorState();
   return { ok: true, state };
 });
-ipcMain.handle('providerGate:evaluate', (_event, options = {}) => providerGate.evaluateProviderGate({
-  builderProvider: options.builderProvider,
-  auditorProvider: options.auditorProvider,
-  supervisorProvider: options.supervisorProvider,
-  nextPromptReviewed: options.nextPromptReviewed,
-  realCliIntegrationEnabled: Boolean(stateManager.readState().real_cli_integration_enabled),
-  connectedRealProviderReady: selectedRealProvidersReady([
-    { role: 'builder', providerId: options.builderProvider || stateManager.readState().selected_builder_provider || 'mock' },
-    { role: 'auditor', providerId: options.auditorProvider || stateManager.readState().selected_auditor_provider || 'mock' },
-    { role: 'supervisor', providerId: options.supervisorProvider || stateManager.readState().selected_supervisor_provider || 'mock' }
-  ]),
-  manualAssistApproved: Boolean(stateManager.readState().manual_assist_approved)
-}));
+ipcMain.handle('providerGate:evaluate', (_event, options = {}) => {
+  const state = stateManager.readState();
+  const builderProvider = providerDoctor.normalizeProviderId(options.builderProvider || state.selected_builder_provider || 'mock');
+  const auditorProvider = providerDoctor.normalizeProviderId(options.auditorProvider || state.selected_auditor_provider || 'mock');
+  const supervisorProvider = providerDoctor.normalizeProviderId(options.supervisorProvider || state.selected_supervisor_provider || 'mock');
+  const providerScope = providerScopeFromIds(builderProvider, auditorProvider, supervisorProvider);
+  const targetDir = resolveLoopTargetDir(options, state);
+  const armState = getRealCliArmStateForGate(state, providerScope, targetDir, state.real_cli_arm_run_id || '');
+  const realProviderSelected = [builderProvider, auditorProvider, supervisorProvider]
+    .some((providerId) => providerGate.isRealLikeProvider(providerId));
+  const decision = providerGate.evaluateProviderGate({
+    builderProvider,
+    auditorProvider,
+    supervisorProvider,
+    nextPromptReviewed: options.nextPromptReviewed,
+    realCliIntegrationEnabled: realProviderSelected || Boolean(armState.spawnAllowed),
+    realCliArmState: armState.realCliManualArmState,
+    realCliArmReason: armState.reason || armState.canBeArmedReason,
+    realCliArmExpiresAt: armState.expiresAt,
+    connectedRealProviderReady: selectedRealProvidersReady([
+      { role: 'builder', providerId: builderProvider },
+      { role: 'auditor', providerId: auditorProvider },
+      { role: 'supervisor', providerId: supervisorProvider }
+    ]),
+    manualAssistApproved: Boolean(state.manual_assist_approved)
+  });
+  decision.armStateSnapshot = armState;
+  return decision;
+});
 ipcMain.handle('workspace:readFile', (_event, filePath) => workspaceFiles.readWorkspaceFile(filePath));
 ipcMain.handle('workspace:writeFile', (_event, filePath, content) => workspaceFiles.writeWorkspaceFile(filePath, content));
 ipcMain.handle('workspace:getReviewStatus', () => workspaceFiles.getReviewStatus());
@@ -5353,11 +4286,11 @@ ipcMain.handle('blocked:getState', () => {
     selected_builder_provider: state.selected_builder_provider || 'mock',
     selected_auditor_provider: state.selected_auditor_provider || 'mock',
     next_prompt_reviewed: Boolean(state.next_prompt_reviewed),
-    real_cli_integration_enabled: Boolean(state.real_cli_integration_enabled !== false),
+    real_cli_integration_enabled: state.real_cli_integration_enabled === true,
     stopped_by_user: Boolean(state.stopped_by_user),
     blocked_history_count: Number(state.blocked_history_count || 0),
     blocked_action: state.blocked_action || '',
-    blockPermissionNote: 'Full permission is state-only. Provider gate is not bypassed. Real CLI remains disabled.'
+    blockPermissionNote: 'Permission controls are state-only; real CLI startup is scheduler-controlled by selected provider availability.'
   };
 });
 
@@ -5433,6 +4366,15 @@ function providerSelectOptionsFromRegistry(registry) {
         installed: Boolean(p.installed)
       });
     }
+  });
+  order.forEach(function(id) {
+    if (options.some(function(opt) { return opt.id === id; })) return;
+    options.push({
+      id: id,
+      label: labels[id] || id,
+      status: id === 'mock' ? 'ready' : (id === 'custom' ? 'not_configured' : 'missing'),
+      installed: id === 'mock'
+    });
   });
   return options;
 }
@@ -5599,9 +4541,130 @@ ipcMain.handle('session:inputContract', () => {
   };
 });
 
-ipcMain.handle('realCli:arm:state', () => {
-  const manualArmGate = require('../src/loop/manualArmGate');
-  return { ok: true, ...manualArmGate.getArmState() };
+ipcMain.handle('realCli:arm:state', (_event, options = {}) => {
+  const state = stateManager.readState();
+  const builderProvider = providerDoctor.normalizeProviderId(options.builderProvider || state.selected_builder_provider || 'mock');
+  const auditorProvider = providerDoctor.normalizeProviderId(options.auditorProvider || state.selected_auditor_provider || 'mock');
+  const supervisorProvider = providerDoctor.normalizeProviderId(options.supervisorProvider || state.selected_supervisor_provider || 'mock');
+  const targetDir = resolveLoopTargetDir(options, state);
+  const armState = getRealCliArmStateForGate(
+    state,
+    providerScopeFromIds(builderProvider, auditorProvider, supervisorProvider),
+    targetDir,
+    options.runId || state.real_cli_arm_run_id || ''
+  );
+  const realProviderSelected = [builderProvider, auditorProvider, supervisorProvider]
+    .some((providerId) => providerGate.isRealLikeProvider(providerId));
+  const compatPatch = schedulerRealCliPatch(armState, {
+    realProviderSelected,
+    realCliStartupAllowed: realProviderSelected
+  });
+  if (state.real_cli_integration_enabled !== compatPatch.real_cli_integration_enabled ||
+      state.real_cli_spawn_allowed !== compatPatch.real_cli_spawn_allowed ||
+      state.real_cli_manual_arm_state !== compatPatch.real_cli_manual_arm_state) {
+    stateManager.updateState(compatPatch);
+  }
+  return {
+    ok: true,
+    ...armState,
+    realCliIntegrationEnabled: compatPatch.real_cli_integration_enabled,
+    spawnAllowed: compatPatch.real_cli_spawn_allowed,
+    dryRunOnly: compatPatch.real_cli_dry_run_only,
+    expiresAt: compatPatch.real_cli_arm_expires_at || ''
+  };
+});
+
+ipcMain.handle('realCli:arm:create', (_event, options = {}) => {
+  const state = stateManager.readState();
+  const builderProvider = providerDoctor.normalizeProviderId(options.builderProvider || state.selected_builder_provider || 'mock');
+  const auditorProvider = providerDoctor.normalizeProviderId(options.auditorProvider || state.selected_auditor_provider || 'mock');
+  const supervisorProvider = providerDoctor.normalizeProviderId(options.supervisorProvider || state.selected_supervisor_provider || 'mock');
+  const providers = providerScopeFromIds(builderProvider, auditorProvider, supervisorProvider);
+  const targetDir = resolveLoopTargetDir(options, state);
+  const runId = options.runId || state.real_cli_arm_run_id || armRunIdForState(state);
+  const result = manualArmGate.createArm({
+    workspaceDir: stateManager.workspaceDir,
+    providers,
+    targetDir,
+    runId,
+    ttlSeconds: Number(options.ttlSeconds || 0),
+    approvalSource: options.approvalSource || 'ui',
+    approvalPhrase: options.approvalPhrase || '',
+    explicitRealCliApproval: true,
+    reviewedByUser: true,
+    permissionMode: state.permission_mode || 'NONE',
+    fullPermissionEnabled: Boolean(state.full_permission_enabled)
+  });
+  if (!result.ok) {
+    const failedState = stateManager.updateState({
+      selected_builder_provider: builderProvider,
+      selected_auditor_provider: auditorProvider,
+      selected_supervisor_provider: supervisorProvider,
+      project_directory: targetDir || state.project_directory || '',
+      target_dir: targetDir || state.target_dir || '',
+      ...manualArmGate.buildStatePatch(result.armState)
+    });
+    return { ok: false, reason: result.reason, armState: result.armState, state: failedState };
+  }
+  const wasArmBlocked = state.blocked && [state.blocked_reason, state.last_gate_result, state.gate_status]
+    .some((value) => String(value || '').includes('REAL_CLI'));
+  const saved = stateManager.updateState({
+    selected_builder_provider: builderProvider,
+    selected_auditor_provider: auditorProvider,
+    selected_supervisor_provider: supervisorProvider,
+    project_directory: targetDir || state.project_directory || '',
+    target_dir: targetDir || state.target_dir || '',
+    real_provider_selected: true,
+    ...result.statePatch,
+    gate_status: 'REAL_CLI_ARMED',
+    last_gate_result: 'REAL_CLI_ARMED',
+    provider_gate_recovery_path: '',
+    blocked: wasArmBlocked ? false : state.blocked,
+    blocked_reason: wasArmBlocked ? '' : state.blocked_reason || '',
+    status: wasArmBlocked ? 'READY_FOR_NEXT_ROUND' : state.status,
+    loopStatus: wasArmBlocked ? 'idle' : state.loopStatus
+  });
+  return { ok: true, armState: result.armState, state: saved, auditPath: result.auditPath };
+});
+
+ipcMain.handle('realCli:arm:revoke', (_event, options = {}) => {
+  const state = stateManager.readState();
+  loopRuntimeControl.stopRequested = true;
+  for (const role of ['builder', 'auditor', 'supervisor']) {
+    try { ptyManager.killSession(role); } catch (_) {}
+    try { stopTerminal(role); } catch (_) {}
+    try { roleSessionManager.clear(role); } catch (_) {}
+  }
+  const result = manualArmGate.revokeArm({
+    workspaceDir: stateManager.workspaceDir,
+    reason: options.reason || 'manual_revoke',
+    providers: providerScopeFromIds(
+      state.selected_builder_provider || 'mock',
+      state.selected_auditor_provider || 'mock',
+      state.selected_supervisor_provider || 'mock'
+    ),
+    targetDir: state.target_dir || state.project_directory || '',
+    runId: state.real_cli_arm_run_id || ''
+  });
+  const hasRealProvider = Boolean(state.real_provider_selected);
+  const compatRevokePatch = schedulerRealCliPatch(result.armState, {
+    realProviderSelected: hasRealProvider,
+    realCliStartupAllowed: hasRealProvider
+  });
+  const saved = stateManager.updateState({
+    ...result.statePatch,
+    ...compatRevokePatch,
+    real_cli_started: false,
+    node_pty_started: false,
+    provider_gate_recovery_path: '',
+    blocked: false,
+    blocked_reason: '',
+    status: hasRealProvider && state.status === 'BLOCKED' ? 'READY_FOR_NEXT_ROUND' : state.status,
+    loopStatus: hasRealProvider && state.loopStatus === 'blocked' ? 'idle' : state.loopStatus,
+    gate_status: hasRealProvider ? 'REAL_CLI_REVOKED_COMPAT' : state.gate_status,
+    last_gate_result: hasRealProvider ? 'REAL_CLI_REVOKED_COMPAT' : state.last_gate_result
+  });
+  return { ok: true, armState: result.armState, state: saved, auditPath: result.auditPath };
 });
 
 ipcMain.handle('realCli:contract:all', () => {
@@ -5692,7 +4755,7 @@ ipcMain.handle('pre-arm:readiness', () => {
   const reg = require('../src/providerRegistry');
 
   const readiness = {
-    real_cli_integration_enabled: true,
+    real_cli_integration_enabled: false,
     approval_protocol: 'dry-run only',
     arm_ceremony: 'dry-run only',
     pre_arm_final_gate: 'dry-run only',
@@ -7300,7 +6363,35 @@ if (!app.isPackaged && !app.commandLine.hasSwitch('remote-debugging-port')) {
   app.commandLine.appendSwitch('remote-debugging-port', process.env.AGENTLOOP_REMOTE_DEBUGGING_PORT || '9222');
 }
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  // 启动时清理残留的 RUNNING/VERIFYING 状态（保留未完成任务）
+  var bootState = stateManager.readState();
+  var loopStatus = (bootState.loopState && bootState.loopState.status || bootState.status || '').toUpperCase();
+  var semStatus = (bootState.semantic_status || bootState.loopState && bootState.loopState.semanticStatus || '').toUpperCase();
+  if ((loopStatus === 'RUNNING' || loopStatus === 'VERIFYING' || loopStatus === 'PARTIAL' || semStatus === 'VERIFYING') && !bootState.last_run_unfinished) {
+    stateManager.updateState({
+      status: 'IDLE',
+      loopStatus: 'idle',
+      semantic_status: 'IDLE',
+      verification_status: '',
+      progress_percent: 0,
+      last_run_unfinished: false,
+      accumulated_runtime_ms: 0,
+      loopState: Object.assign({}, bootState.loopState || {}, {
+        status: 'IDLE', semanticStatus: 'IDLE', currentPhase: '-',
+        verificationStatus: '', progress: 0
+      })
+    });
+  }
+  createWindow();
+  // 启动时自动检测已安装的 CLI。外部 CLI 的 --help/--version 可能很慢，
+  // 所以窗口先打开，探测放到后台，避免 packaged app 首屏被阻塞。
+  if (!app.isPackaged) {
+    setTimeout(function() {
+      try { providerDoctor.discoverAllProviders(stateManager.workspaceDir); } catch (_) {}
+    }, 1500);
+  }
+});
 
 app.on('window-all-closed', () => {
   for (const role of terminals.keys()) {

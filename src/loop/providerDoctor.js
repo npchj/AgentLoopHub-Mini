@@ -26,6 +26,8 @@ const PROVIDER_META = {
   agy: { displayName: 'Antigravity / AGY', command: 'agy', supportsPromptMode: false },
   goose: { displayName: 'Goose', command: 'goose', supportsPromptMode: false },
   aider: { displayName: 'Aider', command: 'aider', supportsPromptMode: false },
+  reasonix: { displayName: 'Reasonix', command: 'reasonix', supportsPromptMode: true },
+  dsnix: { displayName: 'Reasonix', command: 'dsnix', supportsPromptMode: true },
   custom: { displayName: 'Custom', command: '', supportsPromptMode: false }
 };
 
@@ -99,6 +101,7 @@ function commonPaths(providerId) {
   const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
   const paths = [];
   if (command) {
+    paths.push(path.join(home, 'AppData', 'Roaming', 'npm', command + '.ps1'));
     paths.push(path.join(home, 'AppData', 'Roaming', 'npm', command + '.cmd'));
     paths.push(path.join(home, 'AppData', 'Roaming', 'npm', command));
     paths.push(path.join(home, 'AppData', 'Local', 'Microsoft', 'WinGet', 'Links', command + '.exe'));
@@ -249,8 +252,12 @@ function discoverProvider(name, workspaceDir) {
   const whereMatches = runWhereExe(meta.command);
   const common = commonPaths(providerId);
   const commonMatches = common.filter((p) => fs.existsSync(p));
-  let commandPath = whereMatches.find((p) => p.toLowerCase().endsWith('.cmd'))
-    || whereMatches[0]
+  // Prefer .ps1 over .cmd: pwsh inherits full user PATH (including node from nvm/fnm/volta),
+  // while cmd.exe in node-pty may not. .exe is preferred when all three exist.
+  var wherePs1 = whereMatches.find(function(p) { return p.toLowerCase().endsWith('.ps1'); });
+  var whereCmd = whereMatches.find(function(p) { return p.toLowerCase().endsWith('.cmd'); });
+  var whereExe = whereMatches.find(function(p) { return p.toLowerCase().endsWith('.exe'); });
+  let commandPath = whereExe || wherePs1 || whereCmd || whereMatches[0]
     || commonMatches[0]
     || '';
   let helpText = '';
@@ -258,6 +265,18 @@ function discoverProvider(name, workspaceDir) {
   let supportsPromptMode = false;
   let status = 'missing';
   let lastError = '';
+
+  // 直接执行回退：适配应用执行别名等非 PATH 安装方式
+  if (!commandPath && meta.command) {
+    try {
+      var directVer = require('child_process').execSync('"' + meta.command + '" --version 2>&1', { encoding: 'utf8', timeout: 8000, windowsHide: true }).trim();
+      if (directVer && directVer.length > 0) {
+        commandPath = meta.command;
+        version = directVer.slice(0, 80);
+        status = 'ready';
+      }
+    } catch (_) {}
+  }
 
   if (commandPath) {
     version = detectVersion(commandPath);
@@ -308,9 +327,52 @@ function discoverProvider(name, workspaceDir) {
   };
 }
 
+// 扫描常见安装目录，返回发现的可执行文件名
+function scanInstallDirsForCli() {
+  var pathMod = require('path');
+  var fsMod = require('fs');
+  var osMod = require('os');
+  var home = osMod.homedir();
+  var localAppData = process.env.LOCALAPPDATA || pathMod.join(home, 'AppData', 'Local');
+  var found = [];
+
+  var scanDirs = [
+    pathMod.join(home, 'AppData', 'Roaming', 'npm'),
+    pathMod.join(localAppData, 'Microsoft', 'WinGet', 'Links'),
+    pathMod.join(home, 'scoop', 'shims'),
+    pathMod.join(home, '.local', 'bin'),
+    pathMod.join(localAppData, 'agy', 'bin')
+  ];
+
+  scanDirs.forEach(function(dir) {
+    try {
+      if (!fsMod.existsSync(dir)) return;
+      var entries = fsMod.readdirSync(dir);
+      entries.forEach(function(entry) {
+        var ext = pathMod.extname(entry).toLowerCase();
+        if (ext === '.exe' || ext === '.cmd' || ext === '' || ext === '.bat') {
+          var name = pathMod.basename(entry, ext);
+          if (found.indexOf(name) < 0 && name !== 'node' && name !== 'npm' && name !== 'npx') {
+            found.push(name);
+          }
+        }
+      });
+    } catch (_) {}
+  });
+
+  return found;
+}
+
 function discoverAllProviders(workspaceDir) {
   const providers = {};
-  ['mock', 'opencode', 'claude', 'codex', 'gemini', 'agy', 'goose', 'aider', 'custom'].forEach((name) => {
+  // 基础 CLl + 动态扫描
+  var baseNames = ['mock', 'opencode', 'claude', 'codex', 'gemini', 'agy', 'goose', 'aider', 'reasonix', 'custom'];
+  var scanned = scanInstallDirsForCli();
+  var allNames = baseNames.slice();
+  scanned.forEach(function(name) {
+    if (allNames.indexOf(name) < 0) allNames.push(name);
+  });
+  allNames.forEach((name) => {
     providers[name] = discoverProvider(name, workspaceDir);
   });
   const registry = {
@@ -318,7 +380,7 @@ function discoverAllProviders(workspaceDir) {
     updatedAt: nowIso(),
     projectDir: process.cwd(),
     noCredentialsStored: true,
-    discoveryAttempted: ['opencode', 'claude', 'codex', 'gemini', 'agy', 'goose', 'aider'],
+    discoveryAttempted: allNames.filter(function(n) { return n !== 'mock' && n !== 'custom'; }),
     noGlobalPathMutation: true,
     noInstallAttempted: true
   };
@@ -813,7 +875,7 @@ function detectAllCapabilities(workspaceDir, projectDir) {
       source: entry.discovery ? (entry.discovery.whereExe.length > 0 ? 'PATH/where.exe' : (entry.discovery.commonPathMatches.length > 0 ? 'common_path' : 'unknown')) : 'unknown',
       version: version,
       launchable: Boolean(commandPath),
-      startupMode: commandFound ? (commandPath.toLowerCase().endsWith('.cmd') ? 'CMD_SCRIPT' : commandPath.toLowerCase().endsWith('.exe') ? 'NATIVE_EXE' : 'NPM_SHIM') : 'N/A',
+      startupMode: commandFound ? (commandPath.toLowerCase().endsWith('.ps1') ? 'PS1_SCRIPT' : commandPath.toLowerCase().endsWith('.cmd') ? 'CMD_SCRIPT' : commandPath.toLowerCase().endsWith('.exe') ? 'NATIVE_EXE' : 'NPM_SHIM') : 'N/A',
       interactivePtyReady: interactivePtyReady,
       manualPtyReady: manualReady,
       manualReady: manualReady,

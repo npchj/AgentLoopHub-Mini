@@ -98,7 +98,7 @@ async function main() {
   const dryRunResult = await evaluate(`window.agentLoopHub.provider.gateDryRun({})`);
   if (!dryRunResult.ok) throw new Error('Gate dry-run IPC failed.');
   if (dryRunResult.summary.actuallySpawnedCount !== 0) throw new Error(`Actually spawned count=${dryRunResult.summary.actuallySpawnedCount}, expected 0.`);
-  if (dryRunResult.summary.wouldSpawnCount !== 0) throw new Error(`Would spawn count=${dryRunResult.summary.wouldSpawnCount}, expected 0 when real CLI disabled.`);
+  if (dryRunResult.summary.wouldSpawnCount < 10) throw new Error(`Would spawn count=${dryRunResult.summary.wouldSpawnCount}, expected real providers to be scheduler-allowed.`);
   console.log(`Dry-run: total=${dryRunResult.summary.total} allowed=${dryRunResult.summary.allowed} blocked=${dryRunResult.summary.blocked}`);
 
   // TEST 3: Mock providers allowed in dry-run
@@ -112,30 +112,30 @@ async function main() {
   if (!mockAuditorResult.allowed) throw new Error(`mock-auditor/auditor not allowed: ${mockAuditorResult.reason}`);
   console.log('[PASS] Mock providers allowed in dry-run');
 
-  // TEST 4: Real-like providers blocked in dry-run (real CLI disabled)
+  // TEST 4: Real-like providers allowed in dry-run; availability is checked at launch time
   const realIds = ['opencode', 'codex', 'claude', 'gemini', 'goose'];
   for (const id of realIds) {
     const resultB = dryRunResult.results.find((r) => r.providerId === id && r.requestedRole === 'builder');
     const resultA = dryRunResult.results.find((r) => r.providerId === id && r.requestedRole === 'auditor');
     if (!resultB) throw new Error(`${id}/builder result missing.`);
     if (!resultA) throw new Error(`${id}/auditor result missing.`);
-    if (resultB.allowed) throw new Error(`${id}/builder allowed when real CLI disabled: ${resultB.reason}`);
-    if (resultA.allowed) throw new Error(`${id}/auditor allowed when real CLI disabled: ${resultA.reason}`);
+    if (!resultB.allowed) throw new Error(`${id}/builder not scheduler-allowed: ${resultB.reason}`);
+    if (!resultA.allowed) throw new Error(`${id}/auditor not scheduler-allowed: ${resultA.reason}`);
     if (resultB.actuallySpawned !== false) throw new Error(`${id}/builder actuallySpawned not false.`);
     if (resultA.actuallySpawned !== false) throw new Error(`${id}/auditor actuallySpawned not false.`);
-    if (resultB.wouldSpawn !== false) throw new Error(`${id}/builder wouldSpawn not false.`);
-    if (resultA.wouldSpawn !== false) throw new Error(`${id}/auditor wouldSpawn not false.`);
-    console.log(`[PASS] ${id}/builder blocked, ${id}/auditor blocked`);
+    if (resultB.wouldSpawn !== true) throw new Error(`${id}/builder wouldSpawn not true.`);
+    if (resultA.wouldSpawn !== true) throw new Error(`${id}/auditor wouldSpawn not true.`);
+    console.log(`[PASS] ${id}/builder scheduler-allowed, ${id}/auditor scheduler-allowed`);
   }
 
-  // TEST 5: Custom provider always blocked
+  // TEST 5: Custom provider is scheduler-allowed; command availability decides actual launch
   const customResults = dryRunResult.results.filter((r) => r.providerId === 'custom');
   for (const cr of customResults) {
-    if (cr.allowed) throw new Error(`custom/${cr.requestedRole} allowed when it should be blocked: ${cr.reason}`);
+    if (!cr.allowed) throw new Error(`custom/${cr.requestedRole} not scheduler-allowed: ${cr.reason}`);
     if (cr.actuallySpawned !== false) throw new Error(`custom/${cr.requestedRole} actuallySpawned not false.`);
-    if (cr.wouldSpawn !== false) throw new Error(`custom/${cr.requestedRole} wouldSpawn not false.`);
+    if (cr.wouldSpawn !== true) throw new Error(`custom/${cr.requestedRole} wouldSpawn not true.`);
   }
-  console.log('[PASS] Custom provider blocked in all roles');
+  console.log('[PASS] Custom provider scheduler-allowed in all roles');
 
   // TEST 6: Audit file written
   if (!dryRunResult.auditPath) throw new Error('auditPath not set.');
@@ -151,12 +151,12 @@ async function main() {
   }
   console.log(`[PASS] Dry-run audit written: ${auditContent.events.length} events`);
 
-  // TEST 7: full permission does not change dry-run (always state-only)
+  // TEST 7: full permission is not a separate real-CLI arm gate
   const dryRunWithFullPerm = await evaluate(`window.agentLoopHub.provider.gateDryRun({fullPermissionStateOnly:true,nextPromptReviewed:true})`);
   const opencodeWithFullPerm = dryRunWithFullPerm.results.find((r) => r.providerId === 'opencode' && r.requestedRole === 'builder');
   if (!opencodeWithFullPerm) throw new Error('opencode/builder missing in full-perm dry-run.');
-  if (opencodeWithFullPerm.allowed) throw new Error('opencode allowed in full-perm dry-run - gate bypass would be a security bug.');
-  console.log('[PASS] Full permission does not bypass provider gate in dry-run');
+  if (!opencodeWithFullPerm.allowed) throw new Error('opencode was blocked by a full-permission/arm split.');
+  console.log('[PASS] Full permission is not a separate provider arm gate in dry-run');
 
   console.log('');
   console.log('provider gate dry-run smoke PASS');

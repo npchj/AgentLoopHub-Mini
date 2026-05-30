@@ -63,4 +63,5 @@ async function go(){
   }catch(e){console.log('ERR: '+e.message);process.exit(1);}
 }
 });
+});
 }).on('error',function(e){console.log('HTTP ERR: '+e.message)});

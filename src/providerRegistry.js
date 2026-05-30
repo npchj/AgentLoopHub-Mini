@@ -34,12 +34,12 @@ const providers = [
     isMock: false,
     isRealLike: true,
     isCustom: false,
-    gateRequired: true,
-    allowedWhenRealCliDisabled: false,
-    spawnAllowed: false,
-    dryRunOnly: true,
+    gateRequired: false,
+    allowedWhenRealCliDisabled: true,
+    spawnAllowed: true,
+    dryRunOnly: false,
     binaryCommand: 'opencode',
-    notes: 'Real OpenCode CLI provider. Currently blocked: real_cli_integration_enabled=false. Requires gate pass + real CLI enabled to spawn.'
+    notes: 'Real OpenCode CLI provider. Scheduler starts it when selected and available.'
   },
   {
     id: 'codex',
@@ -48,12 +48,12 @@ const providers = [
     isMock: false,
     isRealLike: true,
     isCustom: false,
-    gateRequired: true,
-    allowedWhenRealCliDisabled: false,
-    spawnAllowed: false,
-    dryRunOnly: true,
+    gateRequired: false,
+    allowedWhenRealCliDisabled: true,
+    spawnAllowed: true,
+    dryRunOnly: false,
     binaryCommand: 'codex',
-    notes: 'Real Codex CLI provider. Currently blocked: real_cli_integration_enabled=false.'
+    notes: 'Real Codex CLI provider. Scheduler starts it when selected and available.'
   },
   {
     id: 'claude',
@@ -62,12 +62,12 @@ const providers = [
     isMock: false,
     isRealLike: true,
     isCustom: false,
-    gateRequired: true,
-    allowedWhenRealCliDisabled: false,
-    spawnAllowed: false,
-    dryRunOnly: true,
+    gateRequired: false,
+    allowedWhenRealCliDisabled: true,
+    spawnAllowed: true,
+    dryRunOnly: false,
     binaryCommand: 'claude',
-    notes: 'Real Claude CLI provider. Currently blocked: real_cli_integration_enabled=false.'
+    notes: 'Real Claude CLI provider. Scheduler starts it when selected and available.'
   },
   {
     id: 'gemini',
@@ -76,12 +76,12 @@ const providers = [
     isMock: false,
     isRealLike: true,
     isCustom: false,
-    gateRequired: true,
-    allowedWhenRealCliDisabled: false,
-    spawnAllowed: false,
-    dryRunOnly: true,
+    gateRequired: false,
+    allowedWhenRealCliDisabled: true,
+    spawnAllowed: true,
+    dryRunOnly: false,
     binaryCommand: 'gemini',
-    notes: 'Real Gemini CLI provider. Currently blocked: real_cli_integration_enabled=false.'
+    notes: 'Real Gemini CLI provider. Scheduler starts it when selected and available.'
   },
   {
     id: 'goose',
@@ -90,12 +90,12 @@ const providers = [
     isMock: false,
     isRealLike: true,
     isCustom: false,
-    gateRequired: true,
-    allowedWhenRealCliDisabled: false,
-    spawnAllowed: false,
-    dryRunOnly: true,
+    gateRequired: false,
+    allowedWhenRealCliDisabled: true,
+    spawnAllowed: true,
+    dryRunOnly: false,
     binaryCommand: 'goose',
-    notes: 'Real Goose CLI provider. Currently blocked: real_cli_integration_enabled=false.'
+    notes: 'Real Goose CLI provider. Scheduler starts it when selected and available.'
   },
   {
     id: 'aider',
@@ -104,12 +104,12 @@ const providers = [
     isMock: false,
     isRealLike: true,
     isCustom: false,
-    gateRequired: true,
-    allowedWhenRealCliDisabled: false,
-    spawnAllowed: false,
-    dryRunOnly: true,
+    gateRequired: false,
+    allowedWhenRealCliDisabled: true,
+    spawnAllowed: true,
+    dryRunOnly: false,
     binaryCommand: 'aider',
-    notes: 'Real Aider CLI provider. Currently blocked: real_cli_integration_enabled=false.'
+    notes: 'Real Aider CLI provider. Scheduler starts it when selected and available.'
   },
   {
     id: 'custom',
@@ -118,12 +118,12 @@ const providers = [
     isMock: false,
     isRealLike: true,
     isCustom: true,
-    gateRequired: true,
-    allowedWhenRealCliDisabled: false,
-    spawnAllowed: false,
-    dryRunOnly: true,
+    gateRequired: false,
+    allowedWhenRealCliDisabled: true,
+    spawnAllowed: true,
+    dryRunOnly: false,
     binaryCommand: null,
-    notes: 'High-risk custom command provider. Always blocked in this stage regardless of gate or permission state.'
+    notes: 'Custom command provider. Scheduler starts it when configured and available.'
   }
 ];
 

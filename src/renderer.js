@@ -15,7 +15,7 @@ const stateFields = {
   status: document.getElementById('global-status'),
   last_audit_result: document.getElementById('global-audit-result'),
   fail_count: document.getElementById('global-fail-count'),
-  progress_percent: document.getElementById('global-progress')
+  progress_percent: document.getElementById('global-progress-label')
 };
 
 const badgeFields = {
@@ -60,7 +60,7 @@ const globalBarFields = {
   stageId: document.getElementById('global-stage-id'),
   auditResult: document.getElementById('global-audit-result'),
   failCount: document.getElementById('global-fail-count'),
-  progress: document.getElementById('global-progress'),
+  progressLabel: document.getElementById('global-progress-label'),
   logStatus: document.getElementById('global-log-status'),
   progressBarFill: document.getElementById('global-progress-bar-fill')
 };
@@ -103,6 +103,7 @@ const blockedPanelFields = {
   auditorProvider: document.getElementById('bp-auditor-provider'),
   nextPromptReviewed: document.getElementById('bp-next-prompt-reviewed'),
   realCliEnabled: document.getElementById('bp-real-cli-enabled'),
+  realCliArm: document.getElementById('bp-real-cli-arm'),
   recommendedAction: document.getElementById('bp-recommended-action')
 };
 
@@ -159,6 +160,18 @@ const settingsEditors = {
 };
 
 const permissionSelect = document.getElementById('permission-select');
+
+// 权限持久化：选择变化时写入 state
+permissionSelect.addEventListener('change', async function() {
+  var mode = permissionSelect.value;
+  var patch = {
+    permission_mode: mode,
+    permission_scope: mode === 'NONE' ? 'NONE' : 'CURRENT_PROJECT',
+    full_permission_enabled: mode === 'PROJECT_FULL_PERMISSION',
+    full_permission_scope: mode === 'PROJECT_FULL_PERMISSION' ? 'CURRENT_PROJECT' : 'NONE'
+  };
+  await api.state.write(Object.assign(await api.state.read(), patch));
+});
 
 const terminals = {
   auditor: createTerminalPanel(document.getElementById('auditor-terminal'), 'auditor', function(data) {
@@ -309,7 +322,9 @@ function isProviderGateBlockedDisplayState(state) {
   var hasActiveRun = Boolean(state.activeRunId || state.activeRunDir || state.activeRunName || loopState.runId || loopState.activeRunId);
   var providerGateReason = reasonValue.indexOf('PROVIDER_GATE') >= 0 ||
     reasonValue.indexOf('PARTIAL_PROVIDER_BLOCKED') >= 0 ||
+    reasonValue.indexOf('REAL_CLI') >= 0 ||
     reasonValue.indexOf('REAL_PROVIDER') >= 0 ||
+    reasonValue.indexOf('PROVIDER_UNAVAILABLE') >= 0 ||
     state.provider_gate_allowed === false;
   return !hasActiveRun &&
     (statusValue === 'BLOCKED' || state.blocked === true) &&
@@ -362,14 +377,13 @@ function buildProgressModel(status, pct, state) {
 function formatRoundDisplay(state) {
   state = state || {};
   var loopState = state.loopState || {};
-  if (isProviderGateBlockedDisplayState(state)) return '0';
-  var planned = Number(loopState.plannedRounds || state.planned_rounds || 0);
+  if (isProviderGateBlockedDisplayState(state)) return '-';
   var current = Number(loopState.executionRound || state.execution_round || loopState.currentRound || state.currentRound || state.round_id || 0);
-  if (planned && (loopState.extended || state.extended || current > planned)) {
-    return planned + ' / ' + planned + ' planned · Extended Round ' + current;
-  }
-  if (planned) return 'Round ' + current + ' / ' + planned;
-  return String(current);
+  var status = (loopState.semanticStatus || state.semantic_status || loopState.status || state.status || '').toUpperCase();
+  if (current <= 0) return '-';
+  if (status === 'COMPLETED' || status === 'FINISHED') return '完成 (' + current + '轮)';
+  if (status === 'BLOCKED') return '阻塞';
+  return '轮次 ' + current;
 }
 
 function setGlobalStatusText(el, status) {
@@ -418,25 +432,67 @@ function updateGlobalStatusBar(state) {
 
 function updateProgressBar(pct, state) {
   var bar = document.getElementById('global-progress-bar-fill');
-  var text = document.getElementById('global-progress');
+  var label = document.getElementById('global-progress-label');
   if (!bar) return;
   var model = buildProgressModel('IDLE', pct, state || {});
   var p = model.percent;
+  bar.style.display = 'block';
   bar.style.width = p + '%';
   bar.setAttribute('data-progress', String(Math.round(p)));
   bar.className = 'status-progress-fill ' + (
     p >= 100 ? 'complete' : p >= 70 ? 'high' : p >= 31 ? 'mid' : p > 0 ? 'low' : ''
   ).trim();
-  if (text) {
-    text.textContent = model.text;
-    text.title = model.text;
+  if (label) {
+    label.textContent = p >= 100 ? '完成' : p > 0 ? '工作中' : '就绪';
   }
 }
 
 // === W081: Dynamic progress bar by run status ===
 var _dynamicProgressStatus = 'IDLE';
+var _runtimeStart = null;
+var _runtimeTimer = null;
+
+function formatRuntime(seconds) {
+  var m = Math.floor(seconds / 60);
+  var s = Math.floor(seconds % 60);
+  return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+
+function startRuntimeTimer(accumulatedMs) {
+  var el = document.getElementById('global-runtime');
+  if (!el) return;
+  if (accumulatedMs) {
+    _runtimeStart = Date.now() - accumulatedMs;
+  } else if (!_runtimeStart) {
+    _runtimeStart = Date.now();
+  }
+  el.style.display = 'inline';
+  el.textContent = formatRuntime((Date.now() - _runtimeStart) / 1000);
+  if (!_runtimeTimer) {
+    _runtimeTimer = setInterval(function() {
+      if (_runtimeStart) {
+        el.textContent = formatRuntime((Date.now() - _runtimeStart) / 1000);
+      }
+    }, 1000);
+  }
+}
+
+async function stopRuntimeTimer(saveToState) {
+  var elapsed = _runtimeStart ? (Date.now() - _runtimeStart) : 0;
+  if (_runtimeTimer) { clearInterval(_runtimeTimer); _runtimeTimer = null; }
+  _runtimeStart = null;
+  var el = document.getElementById('global-runtime');
+  if (el) el.style.display = 'none';
+  if (saveToState && elapsed > 0) {
+    try {
+      var st = await api.state.read();
+      st.accumulated_runtime_ms = (st.accumulated_runtime_ms || 0) + elapsed;
+      st.last_run_unfinished = true;
+      await api.state.write(st);
+    } catch (_) {}
+  }
+}
 var _dynamicProgressPct = 0;
-var _dynamicProgressTimer = null;
 
 function progressPercentText(value) {
   var p = Math.min(100, Math.max(0, Number(value) || 0));
@@ -445,99 +501,101 @@ function progressPercentText(value) {
 
 function updateProgressBarDynamic(status, pct, state) {
   var bar = document.getElementById('global-progress-bar-fill');
-  var text = document.getElementById('global-progress');
-  if (!bar || !text) return;
+  var label = document.getElementById('global-progress-label');
+  if (!bar) return;
 
   _dynamicProgressStatus = String(status || 'IDLE').toUpperCase();
   _dynamicProgressPct = Math.min(100, Math.max(0, Number(pct) || 0));
-  var model = buildProgressModel(_dynamicProgressStatus, _dynamicProgressPct, state || currentState || {});
 
-  // Remove old animation classes
   bar.className = 'status-progress-fill';
-  bar.style.width = model.percent + '%';
-  bar.setAttribute('data-progress', String(Math.round(model.percent)));
-  text.textContent = model.text;
-  text.title = model.text;
+  bar.style.display = 'block';
+  bar.style.width = '';
+  bar.setAttribute('data-progress', String(Math.round(_dynamicProgressPct)));
 
   switch (_dynamicProgressStatus) {
     case 'IDLE':
-      bar.style.width = '0%';
-      bar.setAttribute('data-progress', '0');
+      stopRuntimeTimer();
+      bar.style.display = 'none';
       bar.className = 'status-progress-fill';
-      text.textContent = '0%';
-      text.className = 'status-progress-text idle';
+      if (label) label.textContent = '就绪';
       break;
     case 'FINISHED':
     case 'COMPLETED':
     case 'DONE':
+      stopRuntimeTimer(true);
+      bar.style.display = 'block';
       bar.style.width = '100%';
       bar.setAttribute('data-progress', '100');
       bar.className = 'status-progress-fill complete';
-      text.className = 'status-progress-text finished';
+      if (label) label.textContent = '完成';
       break;
     case 'BLOCKED':
     case 'HUMAN_REQUIRED':
     case 'NEEDS_REVIEW':
+      stopRuntimeTimer(true);
+      bar.style.display = 'block';
       bar.className = 'status-progress-fill blocked';
-      text.className = 'status-progress-text blocked';
+      if (label) label.textContent = '已阻塞';
       break;
     case 'ERROR':
     case 'RUNTIME_ERROR':
+      bar.style.display = 'block';
       bar.style.width = '100%';
       bar.setAttribute('data-progress', '100');
       bar.className = 'status-progress-fill error';
-      text.textContent = progressPercentText(_dynamicProgressPct);
-      text.className = 'status-progress-text error';
+      if (label) label.textContent = '错误';
       break;
     case 'CLEANUP_PREVIEW':
-      bar.style.width = '100%';
-      bar.className = 'status-progress-fill cleanup';
-      text.textContent = progressPercentText(_dynamicProgressPct);
-      text.className = 'status-progress-text running';
-      break;
     case 'CLEANUP_APPLYING':
+      bar.style.display = 'block';
       bar.style.width = '100%';
-      bar.className = 'status-progress-fill cleanup';
-      text.textContent = progressPercentText(_dynamicProgressPct);
-      text.className = 'status-progress-text running';
+      bar.className = 'status-progress-fill indeterminate';
+      if (label) label.textContent = '清理中';
       break;
     case 'RUNNING':
     case 'PLANNING':
     case 'EXECUTING_STEP':
     case 'EXTENDED':
-      bar.className = 'status-progress-fill running active';
-      text.className = 'status-progress-text running';
+      bar.style.display = 'block';
+      bar.className = 'status-progress-fill indeterminate';
+      if (label) label.textContent = '工作中';
+      startRuntimeTimer();
       break;
     case 'WAITING_RESULT':
-      bar.className = 'status-progress-fill waiting active';
-      text.className = 'status-progress-text running';
+      bar.style.display = 'block';
+      bar.className = 'status-progress-fill indeterminate';
+      if (label) label.textContent = '等待结果';
+      startRuntimeTimer();
       break;
     case 'REVIEWING':
-      bar.className = 'status-progress-fill reviewing active';
-      text.className = 'status-progress-text running';
+      bar.style.display = 'block';
+      bar.className = 'status-progress-fill indeterminate';
+      if (label) label.textContent = '审查中';
+      startRuntimeTimer();
       break;
     case 'VERIFYING':
     case 'VERIFICATION_REVIEW':
-      bar.className = 'status-progress-fill verifying active';
-      text.className = 'status-progress-text running';
+      bar.style.display = 'block';
+      bar.className = 'status-progress-fill indeterminate';
+      if (label) label.textContent = '验证中';
+      startRuntimeTimer();
       break;
     case 'SUPERVISOR_HANDOFF':
+      bar.style.display = 'block';
       bar.style.width = '100%';
-      bar.className = 'status-progress-fill handoff';
-      text.textContent = progressPercentText(_dynamicProgressPct);
-      text.className = 'status-progress-text running';
+      bar.className = 'status-progress-fill indeterminate';
+      if (label) label.textContent = '交接中';
       break;
     default:
       if (_dynamicProgressPct > 0) {
+        bar.style.display = 'block';
         bar.style.width = _dynamicProgressPct + '%';
-        bar.setAttribute('data-progress', String(Math.round(_dynamicProgressPct)));
-        text.textContent = Math.round(_dynamicProgressPct) + '%';
-        text.className = 'status-progress-text running';
+        bar.className = 'status-progress-fill indeterminate';
+        if (label) label.textContent = '工作中';
       } else {
-        bar.style.width = '0%';
-        bar.setAttribute('data-progress', '0');
-        text.textContent = '0%';
-        text.className = 'status-progress-text idle';
+        bar.style.display = 'none';
+        bar.className = 'status-progress-fill';
+        if (label) label.textContent = '就绪';
       }
   }
 }
@@ -890,14 +948,15 @@ function setProviderSelectValue(select, value) {
   select.value = Array.from(select.options).some(function(o) { return o.value === id; }) ? id : 'mock';
 }
 
-async function refreshProviderSelectOptions(preferRefresh) {
+async function refreshProviderSelectOptions(preferRefresh, options) {
+  options = options || {};
   var result = null;
   if (api.providers) {
     result = preferRefresh && api.providers.refresh ? await api.providers.refresh() : await api.providers.list();
   }
   // W069: Load capabilities
   var caps = null;
-  if (api.providers && api.providers.capabilities) {
+  if (!options.skipCapabilities && api.providers && api.providers.capabilities) {
     try { var capResult = await api.providers.capabilities(); if (capResult && capResult.ok) caps = capResult.capabilities || null; } catch (_) {}
   }
   window._providerCapabilities = caps || {};
@@ -1389,15 +1448,28 @@ function renderBlockedPanel(state) {
     blockedPanelFields.builderProvider.textContent = state.selected_builder_provider || 'Mock';
     blockedPanelFields.auditorProvider.textContent = state.selected_auditor_provider || 'Mock';
     blockedPanelFields.nextPromptReviewed.textContent = String(Boolean(state.next_prompt_reviewed));
-    blockedPanelFields.realCliEnabled.textContent = String(Boolean(state.real_cli_integration_enabled));
+    blockedPanelFields.realCliEnabled.textContent = state.real_provider_selected ? 'scheduler' : String(Boolean(state.real_cli_integration_enabled));
+    if (blockedPanelFields.realCliArm) {
+      var armLabel = state.real_cli_manual_arm_state || 'DISARMED';
+      armLabel += ' (compat)';
+      blockedPanelFields.realCliArm.textContent = armLabel;
+    }
     blockedPanelFields.recommendedAction.textContent = state.provider_gate_recovery_path
       || (state.blocked_reason
         ? `Review: ${state.blocked_reason}. Choose a resolution below.`
         : 'Review blocked state and choose a resolution.');
+    var armBtn = document.getElementById('blocked-real-cli-arm');
+    var revokeBtn = document.getElementById('blocked-real-cli-revoke');
+    if (armBtn) armBtn.hidden = true;
+    if (revokeBtn) revokeBtn.hidden = true;
     const drEl = document.getElementById('blocked-dialog-ready');
     if (drEl) drEl.textContent = 'true';
   } else {
     blockedPanelFields.panel.hidden = true;
+    var armButton = document.getElementById('blocked-real-cli-arm');
+    var revokeButton = document.getElementById('blocked-real-cli-revoke');
+    if (armButton) armButton.hidden = true;
+    if (revokeButton) revokeButton.hidden = true;
     const drEl = document.getElementById('blocked-dialog-ready');
     if (drEl) drEl.textContent = 'false';
   }
@@ -1422,7 +1494,11 @@ function renderState(state) {
   setGlobalStatusText(stateFields.status, state.semantic_status || (state.loopState && state.loopState.semanticStatus) || state.status || 'IDLE');
   stateFields.last_audit_result.textContent = state.last_audit_result ?? 'INIT';
   stateFields.fail_count.textContent = String(state.fail_count ?? 0);
-  stateFields.progress_percent.textContent = buildProgressModel(state.semantic_status || state.status || 'IDLE', state.progress_percent ?? 0, state).text;
+  var pct = Number(state.progress_percent) || 0;
+  var labelEl = document.getElementById('global-progress-label');
+  if (labelEl) {
+    labelEl.textContent = pct >= 100 ? '完成' : pct > 0 ? pct + '%' : '就绪';
+  }
 
   var renderStatus = state.semantic_status || (state.loopState && state.loopState.semanticStatus) || state.loopStatus || state.status || 'IDLE';
   if (['RUNNING', 'PLANNING', 'EXECUTING_STEP', 'WAITING_RESULT', 'REVIEWING', 'VERIFYING', 'VERIFICATION_REVIEW', 'EXTENDED', 'SUPERVISOR_HANDOFF', 'FINISHED', 'COMPLETED', 'BLOCKED', 'NEEDS_REVIEW', 'HUMAN_REQUIRED', 'RUNTIME_ERROR', 'ERROR'].includes(String(renderStatus || '').toUpperCase())) {
@@ -1473,7 +1549,11 @@ function renderState(state) {
 }
 
 async function updateState(patch) {
-  const nextState = { ...currentState, ...patch };
+  let baseState = currentState || {};
+  try {
+    baseState = await api.state.read();
+  } catch (_) {}
+  const nextState = { ...baseState, ...patch };
   const savedState = await api.state.write(nextState);
   renderState(savedState);
   return savedState;
@@ -1569,13 +1649,51 @@ async function refreshProviderGateStatus() {
     selected_auditor_provider: controls.auditorSelect.value,
     selected_supervisor_provider: controls.supervisorSelect.value,
     real_provider_selected: gate.realProviderSelected,
-    real_cli_integration_enabled: Boolean(latestState.real_cli_integration_enabled),
+    real_cli_integration_enabled: Boolean(gate.realCliStartupAllowed),
+    real_cli_manual_arm_state: gate.realCliArmState || latestState.real_cli_manual_arm_state || 'DISARMED',
+    real_cli_arm_expires_at: '',
     gate_status: gateStatus,
     provider_gate_recovery_path: gate.recoveryPath || ''
   });
   renderState(savedState);
   supervisorLog(`[W072] Slot Gate: Reviewer=${displayProvider(auditorProvider)} Worker=${displayProvider(builderProvider)} Supervisor=${displayProvider(supervisorProvider) || 'disabled'}\r\n`);
   return savedState;
+}
+
+function hasSelectedRealProvider() {
+  return [selectedProviderId('builder'), selectedProviderId('auditor'), selectedProviderId('supervisor')]
+    .some(function(providerId) {
+      return ['opencode', 'codex', 'claude', 'gemini', 'agy', 'goose', 'aider', 'custom'].indexOf(providerId) >= 0;
+    });
+}
+
+async function armRealCliFromUi() {
+  try {
+    if (!hasSelectedRealProvider()) {
+      supervisorLog('[RealCLI] 当前全是 Mock，不需要启用 Real CLI。\r\n');
+      return null;
+    }
+    await refreshProviderGateStatus();
+    supervisorLog('[RealCLI] 不需要额外 Arm；点击开始会由调度器启动所选真实 provider。\r\n');
+    return { ok: true };
+  } catch (error) {
+    supervisorLog('[RealCLI] 状态刷新失败: ' + (error.message || 'unknown') + '\r\n');
+    return null;
+  }
+}
+
+async function revokeRealCliFromUi() {
+  try {
+    const ok = confirm('撤销当前 Real CLI 授权并停止真实 CLI 会话？');
+    if (!ok) return null;
+    const result = await api.realCli.revoke({ reason: 'ui_revoke' });
+    renderState(result.state || await api.state.read());
+    supervisorLog('[RealCLI] REVOKED: 已撤销真实 CLI 授权。\r\n');
+    return result;
+  } catch (error) {
+    supervisorLog('[RealCLI] 撤销失败: ' + (error.message || 'unknown') + '\r\n');
+    return null;
+  }
 }
 
 async function resolveBlockedAction(action) {
@@ -1653,6 +1771,27 @@ async function refreshSettingsDiagnostics() {
     const slEl = document.getElementById('settings-session-lifecycle');
     if (slEl && sessResult.ok) {
       slEl.textContent = 'Active sessions: ' + sessResult.activeSessionCount;
+    }
+  } catch (_) {}
+
+  try {
+    const arm = await api.realCli.armState({
+      targetDir: state.target_dir || state.project_directory || '',
+      builderProvider: state.selected_builder_provider || selectedProviderId('builder'),
+      auditorProvider: state.selected_auditor_provider || selectedProviderId('auditor'),
+      supervisorProvider: state.selected_supervisor_provider || selectedProviderId('supervisor')
+    });
+    const realCliEl = document.getElementById('settings-real-cli-status');
+    if (realCliEl && arm && arm.ok) {
+      realCliEl.textContent = [
+        'Arm (compat): ' + arm.realCliManualArmState,
+        'Scheduler startup: ' + arm.realCliIntegrationEnabled,
+        'Spawn allowed: ' + arm.spawnAllowed,
+        'Scope: ' + (arm.providerSignature || '-'),
+        'Run ID: ' + (arm.runId || '-'),
+        'Target: ' + (arm.targetDir || '-'),
+        'Reason: ' + (arm.reason || arm.canBeArmedReason || '-')
+      ].join('\n');
     }
   } catch (_) {}
 
@@ -2452,6 +2591,7 @@ function wireButtons() {
   });
 
   document.getElementById('settings-refresh-all').addEventListener('click', refreshSettingsDiagnostics);
+  safeOn('settings-refresh-real-cli', 'click', refreshSettingsDiagnostics);
 
   // W073-FIX5: Settings - Refresh CLI capabilities button
   var refreshCapsBtn = document.getElementById('settings-refresh-caps');
@@ -2525,27 +2665,36 @@ function wireButtons() {
     } catch (_) {}
   });
 
+  safeOn('blocked-real-cli-arm', 'click', armRealCliFromUi);
+  safeOn('blocked-real-cli-revoke', 'click', revokeRealCliFromUi);
+  safeOn('blocked-manual-handle', 'click', function() { resolveBlockedAction('MANUAL_HANDLE'); });
+  safeOn('blocked-allow-once', 'click', function() { resolveBlockedAction('ALLOW_ONCE'); });
+  safeOn('blocked-stage-full-permission', 'click', function() { resolveBlockedAction('STAGE_FULL_PERMISSION'); });
+  safeOn('blocked-project-full-permission', 'click', function() { resolveBlockedAction('PROJECT_FULL_PERMISSION'); });
+  safeOn('blocked-stop-project', 'click', function() { resolveBlockedAction('STOP_PROJECT'); });
+  safeOn('blocked-clear', 'click', function() { resolveBlockedAction('CLEAR_BLOCKED'); });
+
   document.getElementById('settings-backfill').addEventListener('click', async () => {
     const result = await api.archive.backfillIndex();
     renderState(result.state);
   });
   document.getElementById('settings-load-memory').addEventListener('click', async () => {
-    await loadWorkspaceFile(workspacePaths.memory, editors.memory);
+    await loadWorkspaceFile(workspacePaths.memory, settingsEditors.memory);
   });
   document.getElementById('settings-save-memory').addEventListener('click', async () => {
-    await saveWorkspaceFile(workspacePaths.memory, editors.memory);
+    await saveWorkspaceFile(workspacePaths.memory, settingsEditors.memory);
   });
   document.getElementById('settings-load-handoff').addEventListener('click', async () => {
-    await loadWorkspaceFile(workspacePaths.handoff, editors.handoff);
+    await loadWorkspaceFile(workspacePaths.handoff, settingsEditors.handoff);
   });
   document.getElementById('settings-save-handoff').addEventListener('click', async () => {
-    await saveWorkspaceFile(workspacePaths.handoff, editors.handoff);
+    await saveWorkspaceFile(workspacePaths.handoff, settingsEditors.handoff);
   });
   document.getElementById('settings-load-next-prompt').addEventListener('click', async () => {
-    await loadWorkspaceFile(workspacePaths.nextPrompt, editors.nextPrompt);
+    await loadWorkspaceFile(workspacePaths.nextPrompt, settingsEditors.nextPrompt);
   });
   document.getElementById('settings-save-next-prompt').addEventListener('click', async () => {
-    await saveWorkspaceFile(workspacePaths.nextPrompt, editors.nextPrompt);
+    await saveWorkspaceFile(workspacePaths.nextPrompt, settingsEditors.nextPrompt);
   });
   document.getElementById('settings-mark-reviewed').addEventListener('click', async () => {
     await api.workspace.markNextPromptReviewed();
@@ -2561,20 +2710,23 @@ function wireButtons() {
 
 async function initRenderer() {
   api.terminal.onData((role, data) => {
-    // W072: tagged scheduler data always displays, even when PTY is active
-    // Slot-based: reviewer (left) and worker (right) terminals receive real CLI output
     var text = typeof data === 'string' ? data : '';
     var isAutoPty = text.indexOf('[PTY-AUTO]') !== -1;
     var isAutoPtyRoleStream = isAutoPty && role !== 'supervisor';
     var isTaggedSchedulerData = text.indexOf('[MIRROR]') !== -1 || text.indexOf('[DIRECT]') !== -1 || isAutoPty;
+    // 每轮新 step 开始前清屏，避免上轮残影
+    var isNewStepStart = isTaggedSchedulerData && text.indexOf('START') !== -1 && (text.indexOf('[DIRECT]') !== -1 || text.indexOf('[PTY-AUTO]') !== -1);
+    if (isNewStepStart && (role === 'auditor' || role === 'builder')) {
+      if (terminals[role]) {
+        terminals[role].clear();
+        syncLineCount(role);
+      }
+    }
     if (isAutoPtyRoleStream) {
       autoPtyTerminalStreamActive[role] = true;
       if (text.indexOf('FINISHED') !== -1 || text.indexOf('ERROR:') !== -1 || text.indexOf('Step stopped') !== -1) {
         window.setTimeout(function() { autoPtyTerminalStreamActive[role] = false; }, 1500);
       }
-    }
-    if (realPtyActive[role] && !isTaggedSchedulerData && !autoPtyTerminalStreamActive[role]) {
-      return;
     }
     if (terminals[role]) {
       terminals[role].appendData(data);
@@ -2585,9 +2737,6 @@ async function initRenderer() {
 
   api.pty.onData((role, data) => {
     realPtyActive[role] = true;
-    if (autoPtyTerminalStreamActive[role]) {
-      return;
-    }
     if (terminals[role]) {
       terminals[role].appendData(data);
       syncLineCount(role);
@@ -2612,7 +2761,7 @@ async function initRenderer() {
 
   const state = await api.state.read();
   currentState = state;
-  await refreshProviderSelectOptions(true);
+  await refreshProviderSelectOptions(false, { skipCapabilities: true });
   controls.projectPlan.value = state.project_plan ?? '';
   controls.decomposePrompt.value = state.decompose_prompt ?? '';
   // W082: Goal modal replaces old accordions - do NOT call wirePromptAccordions
@@ -2639,6 +2788,23 @@ async function initRenderer() {
   resetSessionInfo('auditor');
   resetSessionInfo('builder');
   resetSessionInfo('supervisor');
+
+  // 启动时检测未完成任务，继承进度和时间
+  try {
+    var initState = await api.state.read();
+    if (initState && initState.last_run_unfinished && initState.accumulated_runtime_ms > 0) {
+      var label = document.getElementById('global-progress-label');
+      var bar = document.getElementById('global-progress-bar-fill');
+      var pct = initState.progress_percent || 0;
+      if (label) label.textContent = pct > 0 ? '可恢复' : '就绪';
+      if (bar) {
+        bar.style.display = 'block';
+        bar.style.width = pct + '%';
+        bar.className = 'status-progress-fill mid';
+      }
+      startRuntimeTimer(initState.accumulated_runtime_ms);
+    }
+  } catch (_) {}
 
   const readyEl = document.getElementById('renderer-ready');
   if (readyEl) readyEl.textContent = 'true';

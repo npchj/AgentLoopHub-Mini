@@ -1,9 +1,13 @@
 const { spawn, execSync } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
-const cmdPath = 'C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd';
-const projectDir = 'C:\\AgentLoopHub Mini';
+const npmBinDir = process.env.APPDATA
+  ? path.join(process.env.APPDATA, 'npm')
+  : path.join(os.homedir(), 'AppData', 'Roaming', 'npm');
+const cmdPath = process.env.OPENCODE_CMD || path.join(npmBinDir, 'opencode.cmd');
+const projectDir = path.resolve(__dirname, '..');
 
 const SENTINELS = {
   builder: 'ALH_W051_BUILDER_OK',

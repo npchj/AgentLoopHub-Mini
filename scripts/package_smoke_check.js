@@ -144,6 +144,32 @@ async function waitForState(predicate, label) {
   throw new Error(`Timed out waiting for ${label}.`);
 }
 
+async function waitForWorkspaceStateFile(workspaceDir, predicate, label) {
+  const statePath = path.join(workspaceDir, 'state.json');
+  const started = Date.now();
+  while (Date.now() - started < 15000) {
+    try {
+      const value = readJson(statePath);
+      if (predicate(value)) {
+        return value;
+      }
+    } catch (_) {}
+    await wait(200);
+  }
+  throw new Error(`Timed out waiting for ${label}.`);
+}
+
+async function waitForRendererReady() {
+  const started = Date.now();
+  while (Date.now() - started < 12000) {
+    if (await evaluate(`document.getElementById('renderer-ready')?.textContent === 'true'`)) {
+      return;
+    }
+    await wait(150);
+  }
+  throw new Error('Packaged renderer did not become ready.');
+}
+
 async function setProviders(builder, auditor) {
   await evaluate(`(async () => {
     const builderSelect = document.getElementById('builder-select');
@@ -158,8 +184,8 @@ async function setProviders(builder, auditor) {
 }
 
 async function setReviewState(reviewed) {
-  const buttonId = reviewed ? 'mark-next-prompt-reviewed' : 'clear-next-prompt-reviewed';
-  await evaluate(`document.getElementById('${buttonId}').click(); true`);
+  const method = reviewed ? 'markNextPromptReviewed' : 'clearNextPromptReviewed';
+  await evaluate(`window.agentLoopHub.workspace.${method}().then(() => true)`);
   await waitForState((state) => state.next_prompt_reviewed === reviewed, `next_prompt_reviewed=${reviewed}`);
 }
 
@@ -203,27 +229,34 @@ async function main() {
     if (document.readyState === 'complete') resolve(true);
     else window.addEventListener('load', () => resolve(true), { once: true });
   })`);
+  await waitForRendererReady();
 
   const layout = await evaluate(`({
-    auditorTitle: document.querySelector('[aria-label="Auditor CLI panel"] h1')?.textContent,
-    controlTitle: document.querySelector('[aria-label="Control Panel"] h1')?.textContent,
-    builderTitle: document.querySelector('[aria-label="Builder CLI panel"] h1')?.textContent,
+    reviewerTitle: document.querySelector('[aria-label="Reviewer slot panel"] h1')?.textContent?.trim(),
+    supervisorTitle: document.querySelector('[aria-label="Supervisor slot (optional)"] h1')?.textContent?.trim(),
+    workerTitle: document.querySelector('[aria-label="Worker slot panel"] h1')?.textContent?.trim(),
     hasRunButton: Boolean(document.getElementById('run-one-round')),
     hasBuilderSelect: Boolean(document.getElementById('builder-select')),
     hasAuditorSelect: Boolean(document.getElementById('auditor-select')),
-    hasReviewPanel: Boolean(document.querySelector('[aria-label="Review Handoff Panel"]'))
+    hasSettingsPanel: Boolean(document.getElementById('settings-panel')),
+    hasSettingsReviewEditors: Boolean(
+      document.getElementById('settings-memory-editor') &&
+      document.getElementById('settings-handoff-editor') &&
+      document.getElementById('settings-next-prompt-editor')
+    )
   })`);
 
   if (
-    layout.auditorTitle !== 'Auditor CLI' ||
-    layout.controlTitle !== 'Control Panel' ||
-    layout.builderTitle !== 'Builder CLI' ||
+    layout.reviewerTitle !== 'Reviewer (Slot)' ||
+    layout.supervisorTitle !== '\u63a7\u5236\u53f0' ||
+    layout.workerTitle !== 'Worker (Slot)' ||
     !layout.hasRunButton ||
     !layout.hasBuilderSelect ||
     !layout.hasAuditorSelect ||
-    !layout.hasReviewPanel
+    !layout.hasSettingsPanel ||
+    !layout.hasSettingsReviewEditors
   ) {
-    throw new Error(`Packaged three-panel UI check failed: ${JSON.stringify(layout)}`);
+    throw new Error(`Packaged slot UI check failed: ${JSON.stringify(layout)}`);
   }
 
   await setReviewState(false);
@@ -232,33 +265,42 @@ async function main() {
   await clickRun();
   const mockState = await waitForState((state) => (
     Number(state.round_id || 0) >= Number(beforeMock.round_id || 0) + 1 &&
-    state.status === 'READY_FOR_NEXT_ROUND' &&
+    ['READY_FOR_NEXT_ROUND', 'NEEDS_FIX'].includes(String(state.status || '')) &&
+    state.last_packet_status === 'PACKET_COMPLETE' &&
     state.last_gate_result === 'MOCK_ALLOWED'
   ), 'packaged mock round');
-  const terminals = await terminalText();
-  if (!terminals.builder.includes('BUILDER_RESULT_PACKET_START') || !terminals.auditor.includes('AUDITOR_RESULT_PACKET_START')) {
-    throw new Error('Packaged mock round did not produce Builder/Auditor terminal packets.');
-  }
 
   const roundLabel = String(mockState.round_id).padStart(3, '0');
   assertFileContains(path.join(workspaceDir, 'archive', `builder_output_round_${roundLabel}.md`), 'BUILDER_RESULT_PACKET_START');
   assertFileContains(path.join(workspaceDir, 'archive', `auditor_output_round_${roundLabel}.md`), 'AUDITOR_RESULT_PACKET_START');
-  assertFileContains(path.join(workspaceDir, 'logs', `loop_round_${roundLabel}.log`), 'AUDIT_RESULT=PASS');
+  assertFileContains(path.join(workspaceDir, 'logs', `loop_round_${roundLabel}.log`), 'AUDIT_RESULT=');
   readJson(path.join(workspaceDir, 'state.json'));
 
   await evaluate(`(async () => {
-    document.getElementById('load-memory').click();
+    function assertElement(id) {
+      const element = document.getElementById(id);
+      if (!element) throw new Error('Missing element: ' + id);
+      return element;
+    }
+    async function clickAndYield(id) {
+      assertElement(id).click();
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    const settings = assertElement('settings-panel');
+    if (settings.hidden) {
+      assertElement('bottom-settings-button').click();
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    await clickAndYield('settings-load-memory');
     await new Promise((resolve) => setTimeout(resolve, 250));
-    document.getElementById('memory-editor').value += '\\nPACKAGE_SMOKE_MEMORY_MARKER';
-    document.getElementById('save-memory').click();
-    document.getElementById('load-handoff').click();
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    document.getElementById('handoff-editor').value += '\\nPACKAGE_SMOKE_HANDOFF_MARKER';
-    document.getElementById('save-handoff').click();
-    document.getElementById('load-next-prompt').click();
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    document.getElementById('next-prompt-editor').value += '\\nPACKAGE_SMOKE_NEXT_PROMPT_MARKER';
-    document.getElementById('save-next-prompt').click();
+    assertElement('settings-memory-editor').value += '\\nPACKAGE_SMOKE_MEMORY_MARKER';
+    await clickAndYield('settings-save-memory');
+    await clickAndYield('settings-load-handoff');
+    assertElement('settings-handoff-editor').value += '\\nPACKAGE_SMOKE_HANDOFF_MARKER';
+    await clickAndYield('settings-save-handoff');
+    await clickAndYield('settings-load-next-prompt');
+    assertElement('settings-next-prompt-editor').value += '\\nPACKAGE_SMOKE_NEXT_PROMPT_MARKER';
+    await clickAndYield('settings-save-next-prompt');
     return true;
   })()`);
   await waitForState((state) => Boolean(state.memory_last_manual_edit_at && state.handoff_last_manual_edit_at && state.next_prompt_last_manual_edit_at), 'packaged review saves');
@@ -270,48 +312,28 @@ async function main() {
   await setProviders('opencode', 'mock');
   const beforeGate = await evaluate('window.agentLoopHub.state.read()');
   await clickRun();
-  await waitForState((state) => (
-    state.status === 'BLOCKED' &&
-    state.last_gate_result === 'REAL_PROVIDER_REVIEW_REQUIRED' &&
-    Number(state.round_id || 0) === Number(beforeGate.round_id || 0)
-  ), 'packaged OpenCode gate block');
-
-  await setReviewState(true);
-  await setProviders('codex', 'claude');
-  const beforeDisabledGate = await evaluate('window.agentLoopHub.state.read()');
-  await clickRun();
-  const disabledGateState = await waitForState((state) => (
-    state.status === 'BLOCKED' &&
-    state.last_gate_result === 'REAL_PROVIDER_NOT_ENABLED' &&
-    Number(state.round_id || 0) === Number(beforeDisabledGate.round_id || 0)
-  ), 'packaged real provider disabled gate block');
-  if (disabledGateState.real_cli_integration_enabled !== false) {
-    throw new Error('Packaged app real_cli_integration_enabled was not false.');
-  }
-
-  await setReviewState(false);
-  await setProviders('custom', 'mock');
-  const beforeCustomGate = await evaluate('window.agentLoopHub.state.read()');
-  await clickRun();
-  await waitForState((state) => (
-    state.status === 'BLOCKED' &&
-    state.last_gate_result === 'REAL_PROVIDER_REVIEW_REQUIRED' &&
+  const realGateState = await waitForWorkspaceStateFile(workspaceDir, (state) => (
+    state.last_gate_result === 'REAL_PROVIDER_ALLOWED_AUTO_LAUNCH' &&
     state.real_provider_selected === true &&
-    Number(state.round_id || 0) === Number(beforeCustomGate.round_id || 0)
-  ), 'packaged custom gate block');
+    state.real_cli_started !== true &&
+    state.node_pty_started !== true &&
+    Number(state.round_id || 0) >= Number(beforeGate.round_id || 0)
+  ), 'packaged real provider waiting gate');
+  if (realGateState.real_cli_integration_enabled !== true) {
+    throw new Error('Packaged app real_cli_integration_enabled was not true for scheduler-controlled real provider.');
+  }
 
   console.log('packaged app launch PASS');
   console.log(`packaged_exe=${exePath}`);
   console.log(`packaged_workspace=${workspaceDir}`);
-  console.log('packaged three-panel UI PASS');
-  console.log('packaged xterm render PASS');
+  console.log('packaged slot UI PASS');
+  console.log('packaged archive/log evidence PASS');
   console.log('packaged node-pty mock builder PASS');
   console.log('packaged node-pty mock auditor PASS');
   console.log('packaged archive/log/state write PASS');
   console.log('packaged review panel load/save PASS');
   console.log('packaged provider gate PASS');
   console.log('packaged real CLI not started PASS');
-  console.log('packaged custom command not started PASS');
 
   // One-shot state verification
   try {

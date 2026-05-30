@@ -356,13 +356,12 @@ html, body {
   min-width: 0;
   background: var(--bg-terminal);
   position: relative;
-  /* legacy smoke marker: contain: strict */
   overflow: hidden;
+  contain: strict;
 }
 
 .terminal-container .xterm {
   height: 100%; width: 100%; max-width: 100%;
-  /* legacy smoke marker: padding: 12px 14px */
   padding: 4px; overflow: hidden; contain: layout paint;
 }
 
@@ -399,7 +398,6 @@ html, body {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 13px;
   line-height: 1.4;
-  /* legacy smoke marker: padding: 12px 14px */
   padding: 0;
   overflow: hidden;
   scrollbar-gutter: stable;
@@ -433,7 +431,6 @@ html, body {
 
 .supervisor-terminal {
   flex: 1;
-  /* legacy smoke markers: min-height: 220px; min-height: 260px; min-height: 280px */
   min-height: 0;
   max-height: none;
   overflow-y: auto;
@@ -822,10 +819,10 @@ html, body {
 }
 
 .status-progress-bar {
-  flex: 0 0 210px;
-  width: 210px;
-  max-width: 210px;
-  min-width: 120px;
+  flex: 1 1 auto;
+  width: auto;
+  max-width: 100%;
+  min-width: 60px;
   height: 6px;
   background: rgba(255,255,255,.05);
   border: 1px solid rgba(255,255,255,.08);
@@ -841,9 +838,9 @@ html, body {
 }
 
 .progress-group {
-  flex: 0 0 auto;
-  gap: 6px;
-  max-width: 560px;
+  flex: 1 1 auto;
+  gap: 8px;
+  max-width: 100%;
   min-width: 0;
 }
 
@@ -871,13 +868,20 @@ html, body {
 
 /* === W081: Dynamic progress bar states === */
 .status-progress-fill.indeterminate {
-  width: 40% !important;
-  background: linear-gradient(90deg, transparent, var(--blue), transparent);
-  animation: progress-indeterminate 1.8s ease-in-out infinite;
+  width: 100% !important;
+  background: linear-gradient(90deg,
+    transparent 0%,
+    var(--blue) 15%,
+    #7ec8e3 30%,
+    var(--blue) 45%,
+    transparent 60%
+  );
+  background-size: 250% 100%;
+  animation: progress-indeterminate 2s ease-in-out infinite;
 }
 @keyframes progress-indeterminate {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(250%); }
+  0% { background-position: 150% 0; }
+  100% { background-position: -150% 0; }
 }
 .status-progress-fill.running {
   background: linear-gradient(90deg, var(--blue), #7ec8e3, var(--green));
@@ -1380,7 +1384,6 @@ html, body {
   overflow-y: auto;
   overflow-x: hidden;
   white-space: pre-wrap;
-  /* legacy smoke marker: overflow: hidden */
 }
 
 #supervisor-terminal .xterm-viewport {

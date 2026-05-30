@@ -2,6 +2,7 @@
 const pd = require('../src/loop/providerDoctor.js');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 var passCount = 0;
 var failCount = 0;
@@ -150,11 +151,11 @@ test('Test 4d: Mock autoCapable=true in detectAllCapabilities', function() {
 
 // Test 5: Goose path exact
 test('Test 5: Goose commandPath is exact expected path', function() {
-  var expected = 'C:\\Users\\SSJYLNPCHJ\\.local\\bin\\goose.exe';
+  var expected = path.join(os.homedir(), '.local', 'bin', 'goose.exe');
   var caps = pd.detectAllCapabilities('.', process.cwd());
   var goosePath = caps.goose.commandPath;
   if (!goosePath) return 'Goose path not found';
-  if (goosePath !== expected) return 'Goose path mismatch: got ' + goosePath + ', expected ' + expected;
+  if (path.normalize(goosePath) !== path.normalize(expected)) return 'Goose path mismatch: got ' + goosePath + ', expected ' + expected;
 });
 
 // Test 6: Renderer.js UI logic

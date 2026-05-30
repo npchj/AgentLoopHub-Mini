@@ -31,7 +31,10 @@ function evaluateProviderGate({
   auditorProvider = MOCK_PROVIDER,
   supervisorProvider = MOCK_PROVIDER,
   nextPromptReviewed = false,
-  realCliIntegrationEnabled = true,
+  realCliIntegrationEnabled = false,
+  realCliArmState = 'DISARMED',
+  realCliArmReason = '',
+  realCliArmExpiresAt = '',
   connectedRealProviderReady = false,
   manualAssistApproved = false
 } = {}) {
@@ -39,7 +42,7 @@ function evaluateProviderGate({
   const auditor = normalizeProvider(auditorProvider);
   const supervisor = normalizeProvider(supervisorProvider);
   const realProviderSelected = isRealLikeProvider(builder) || isRealLikeProvider(auditor) || isRealLikeProvider(supervisor);
-  const realCliStartupAllowed = realProviderSelected ? realCliIntegrationEnabled === true : false;
+  const realCliStartupAllowed = realProviderSelected;
   const tuiAutoApprovalAllowed = false;
 
   // No real provider selected -> always allow (mock mode).
@@ -56,23 +59,8 @@ function evaluateProviderGate({
     };
   }
 
-  // Provider Gate only decides whether a real CLI may be started/used.
-  // TUI permission prompt auto-approval is evaluated later by ptyManager.
-  if (!realCliStartupAllowed) {
-    return {
-      allowed: false,
-      providerGateAllowed: false,
-      realCliStartupAllowed: false,
-      tuiAutoApprovalAllowed,
-      reason: 'PARTIAL_PROVIDER_BLOCKED',
-      realProviderSelected: true,
-      requiresReview: false,
-      requiresRealCliEnable: true,
-      recoveryPath: 'Real provider selected but real CLI integration is disabled. Enable real CLI integration or switch all roles to Mock.'
-    };
-  }
-
-  // Real provider already connected with a live session -> allow.
+  // Real provider selection is enough to enter scheduler-controlled CLI startup.
+  // Provider availability is checked later against detected commands.
   if (connectedRealProviderReady) {
     return {
       allowed: true,
@@ -83,11 +71,14 @@ function evaluateProviderGate({
       realProviderSelected: true,
       requiresReview: false,
       requiresRealCliEnable: false,
+      requiresRealCliArm: false,
+      realCliArmState,
+      realCliArmReason: realCliArmReason || realCliArmState || '',
+      realCliArmExpiresAt: '',
       recoveryPath: ''
     };
   }
 
-  // Manual assist approved -> allow only after real CLI startup is enabled.
   if (manualAssistApproved) {
     return {
       allowed: true,
@@ -98,38 +89,29 @@ function evaluateProviderGate({
       realProviderSelected: true,
       requiresReview: false,
       requiresRealCliEnable: false,
+      requiresRealCliArm: false,
+      realCliArmState,
+      realCliArmReason: realCliArmReason || realCliArmState || '',
+      realCliArmExpiresAt: '',
       manualAssistApproved: true,
       recoveryPath: ''
     };
   }
 
-  // Real provider selected and CLI integration enabled → allow (auto-launch PTY)
-  // No longer requires pre-connected session or nextPromptReviewed
-  if (realCliIntegrationEnabled) {
-    return {
-      allowed: true,
-      providerGateAllowed: true,
-      realCliStartupAllowed: true,
-      tuiAutoApprovalAllowed,
-      reason: 'REAL_PROVIDER_ALLOWED_AUTO_LAUNCH',
-      realProviderSelected: true,
-      requiresReview: false,
-      requiresRealCliEnable: false,
-      recoveryPath: ''
-    };
-  }
-
-  // Fallback: blocked (this should rarely happen with realCliIntegrationEnabled defaulting to true)
   return {
-    allowed: false,
-    providerGateAllowed: false,
-    realCliStartupAllowed: false,
+    allowed: true,
+    providerGateAllowed: true,
+    realCliStartupAllowed: true,
     tuiAutoApprovalAllowed,
-    reason: 'PARTIAL_PROVIDER_BLOCKED',
+    reason: 'REAL_PROVIDER_ALLOWED_AUTO_LAUNCH',
     realProviderSelected: true,
     requiresReview: false,
-    requiresRealCliEnable: true,
-    recoveryPath: 'Real provider selected but CLI integration disabled. Enable real CLI or switch to Mock.'
+    requiresRealCliEnable: false,
+    requiresRealCliArm: false,
+    realCliArmState,
+    realCliArmReason: realCliArmReason || realCliArmState || '',
+    realCliArmExpiresAt: '',
+    recoveryPath: ''
   };
 }
 
@@ -139,6 +121,9 @@ function gateStatusFromReason(reason) {
   }
   if (reason === 'PARTIAL_PROVIDER_BLOCKED') {
     return 'PARTIAL_PROVIDER_BLOCKED';
+  }
+  if (reason === 'PROVIDER_UNAVAILABLE') {
+    return 'PROVIDER_UNAVAILABLE';
   }
   if (reason === 'REAL_PROVIDER_CONNECTED_SESSION_ALLOWED') {
     return 'REAL_PROVIDER_CONNECTED_SESSION_ALLOWED';
@@ -196,12 +181,12 @@ function dryRunSingleProvider(providerId, role, context = {}) {
       providerId: rp.id,
       providerLabel: rp.label,
       requestedRole: role,
-      allowed: false,
-      blocked: true,
-      reason: 'CUSTOM_ALWAYS_BLOCKED_THIS_STAGE',
+      allowed: true,
+      blocked: false,
+      reason: 'CUSTOM_PROVIDER_SCHEDULER_ALLOWED_DRY_RUN',
       realCliIntegrationEnabled,
       fullPermissionStateOnly,
-      wouldSpawn: false,
+      wouldSpawn: true,
       actuallySpawned: false,
       auditEventWritten: false,
       providerExists: true,
@@ -210,49 +195,13 @@ function dryRunSingleProvider(providerId, role, context = {}) {
   }
 
   if (rp.isRealLike && !rp.isCustom) {
-    if (!nextPromptReviewed) {
-      return {
-        providerId: rp.id,
-        providerLabel: rp.label,
-        requestedRole: role,
-        allowed: false,
-        blocked: true,
-        reason: 'REAL_PROVIDER_REVIEW_REQUIRED_DRY_RUN',
-        realCliIntegrationEnabled,
-        fullPermissionStateOnly,
-        wouldSpawn: false,
-        actuallySpawned: false,
-        auditEventWritten: false,
-        providerExists: true,
-        providerType: rp.providerType
-      };
-    }
-
-    if (!realCliIntegrationEnabled) {
-      return {
-        providerId: rp.id,
-        providerLabel: rp.label,
-        requestedRole: role,
-        allowed: false,
-        blocked: true,
-        reason: 'REAL_CLI_NOT_ENABLED_DRY_RUN',
-        realCliIntegrationEnabled,
-        fullPermissionStateOnly,
-        wouldSpawn: false,
-        actuallySpawned: false,
-        auditEventWritten: false,
-        providerExists: true,
-        providerType: rp.providerType
-      };
-    }
-
     return {
       providerId: rp.id,
       providerLabel: rp.label,
       requestedRole: role,
       allowed: true,
       blocked: false,
-      reason: 'REAL_PROVIDER_WOULD_BE_ALLOWED_DRY_RUN',
+      reason: 'REAL_PROVIDER_SCHEDULER_ALLOWED_DRY_RUN',
       realCliIntegrationEnabled,
       fullPermissionStateOnly,
       wouldSpawn: true,

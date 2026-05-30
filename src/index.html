@@ -49,8 +49,7 @@
             </span>
             <button id="auditor-connect-btn" type="button" class="connect-btn-inline connect-auditor-inline role-connect-button">连接</button>
           </div>
-          <!-- legacy smoke marker: <div class="panel-term-card" -->
-          <div class="panel-term-card terminal-card" data-terminal-card="terminal-card">
+                    <div class="panel-term-card terminal-card" data-terminal-card="terminal-card">
             <div class="terminal-title-row term-card-head" data-terminal-title-row="terminal-title-row">
               <span class="term-card-title">Reviewer Terminal</span>
             </div>
@@ -96,43 +95,6 @@
           </div>
           <div class="ctrl-body">
 
-            <div class="project-dir-line">
-              <span class="ctrl-label project-dir-label">项目目录</span>
-              <input type="text" id="project-dir" class="ctrl-input dir-input" readonly placeholder="C:\AgentLoopHub Mini" value="C:\AgentLoopHub Mini" aria-label="项目目录">
-              <button id="select-project-dir" type="button" class="btn-sm btn-blue">选择目录</button>
-              <button id="goal-edit-btn" type="button" class="btn-sm btn-outline" title="编辑项目目标">新建任务 / 编辑目标</button>
-            </div>
-
-            <!-- W082: Goal edit modal (hidden by default) -->
-            <div id="goal-edit-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-label="编辑项目目标">
-              <div class="modal-content">
-                <div class="modal-header">
-                  <h2>项目目标</h2>
-                  <button id="goal-modal-close" type="button" class="close-btn">&times;</button>
-                </div>
-                <div class="modal-body">
-                  <label class="ctrl-field">
-                    <span class="ctrl-label">项目方案 / 目标 / 总提示词</span>
-                    <textarea id="project-plan" class="ctrl-textarea modal-textarea" rows="5" placeholder="请在此输入项目方案、目标或总提示词..."></textarea>
-                  </label>
-                </div>
-                <div class="modal-footer">
-                  <button id="goal-clear-btn" type="button" class="btn-sm btn-ghost modal-clear-btn" title="清除目标" style="display:none;">清除</button>
-                  <button id="goal-modal-save" type="button" class="act-btn act-start">保存</button>
-                  <button id="goal-modal-cancel" type="button" class="act-btn act-stop">取消</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- W082: Decompose prompt moved to hidden controls for advanced settings -->
-            <div style="display:none" aria-hidden="true">
-              <textarea id="decompose-prompt" rows="1" placeholder=""></textarea>
-              <!-- legacy accordion section placeholders for compatibility -->
-              <span id="planPromptSummary"></span>
-              <span id="decompositionPromptSummary"></span>
-              <span id="goal-compact-summary" class="goal-summary-text" hidden>未设置目标</span>
-            </div>
-
             <div class="supervisor-top-controls">
               <div class="compact-control-row supervisor-provider-row">
               <label class="ctrl-field ctrl-field-inline compact-field supervisor-provider-field">
@@ -170,7 +132,7 @@
                   <option value="STAGE_FULL_PERMISSION">项目内权限</option>
                   <option value="PROJECT_FULL_PERMISSION">完全权限</option>
                 </select>
-                <span class="perm-note">仅状态记录，不执行真实命令</span>
+                <span class="perm-note">CLI 启动由调度器控制</span>
               </label>
               <label class="ctrl-field ctrl-field-inline compact-field monitor-interval-control">
                 <span class="monitor-interval-label supervisor-monitor-label">监控间隔</span>
@@ -183,6 +145,43 @@
                 </select>
               </label>
               </div>
+            </div>
+
+            <div class="project-dir-line">
+              <span class="ctrl-label project-dir-label">项目目录</span>
+              <input type="text" id="project-dir" class="ctrl-input dir-input" readonly placeholder="请选择项目目录" value="" aria-label="项目目录">
+              <button id="select-project-dir" type="button" class="btn-sm btn-blue">选择目录</button>
+              <button id="goal-edit-btn" type="button" class="btn-sm btn-outline" title="编辑项目目标">新建任务 / 编辑目标</button>
+            </div>
+
+            <!-- W082: Goal edit modal (hidden by default) -->
+            <div id="goal-edit-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-label="编辑项目目标">
+              <div class="modal-content">
+                <div class="modal-header">
+                  <h2>项目目标</h2>
+                  <button id="goal-modal-close" type="button" class="close-btn">&times;</button>
+                </div>
+                <div class="modal-body">
+                  <label class="ctrl-field">
+                    <span class="ctrl-label">项目方案 / 目标 / 总提示词</span>
+                    <textarea id="project-plan" class="ctrl-textarea modal-textarea" rows="5" placeholder="请在此输入项目方案、目标或总提示词..."></textarea>
+                  </label>
+                </div>
+                <div class="modal-footer">
+                  <button id="goal-clear-btn" type="button" class="btn-sm btn-ghost modal-clear-btn" title="清除目标" style="display:none;">清除</button>
+                  <button id="goal-modal-save" type="button" class="act-btn act-start">保存</button>
+                  <button id="goal-modal-cancel" type="button" class="act-btn act-stop">取消</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- W082: Decompose prompt moved to hidden controls for advanced settings -->
+            <div style="display:none" aria-hidden="true">
+              <textarea id="decompose-prompt" rows="1" placeholder=""></textarea>
+              <!-- legacy accordion section placeholders for compatibility -->
+              <span id="planPromptSummary"></span>
+              <span id="decompositionPromptSummary"></span>
+              <span id="goal-compact-summary" class="goal-summary-text" hidden>未设置目标</span>
             </div>
 
             <!-- === W081/W082: Supervisor Status Area (always visible) === -->
@@ -219,7 +218,6 @@
                 <span class="term-card-title" id="supervisor-terminal-title">Supervisor CLI Terminal</span>
               </div>
               <div class="term-card-body supervisor-terminal-body">
-                <!-- legacy smoke marker: class="terminal-container supervisor-terminal" -->
                 <div id="supervisor-terminal" class="terminal-container supervisor-terminal terminal-output-viewport terminal-output" data-terminal-output="terminal-output" data-terminal-output-viewport="terminal-output-viewport">
                   <div class="terminal-output-content term-default-text" id="supervisor-term-default-text" data-terminal-output-content="terminal-output-content">
                     <span class="term-line">[system] terminal initialized</span>
@@ -290,7 +288,7 @@
               <section id="blocked-panel" class="blocked-panel settings-blocked-panel" aria-label="BLOCKED Resolution Panel" hidden>
                 <header class="section-header">
                   <h2>BLOCKED</h2>
-                  <p class="blocked-permission-note">完全权限当前仅为状态记录，不会自动修改系统、读取密钥、启动真实 CLI、关闭审计或发布项目。</p>
+                  <p class="blocked-permission-note">权限按钮只更新当前运行的权限状态；真实 CLI 由调度器按所选 provider 控制。</p>
                 </header>
                 <div class="blocked-info-grid">
                   <div class="blocked-info-item"><span>Blocked Reason</span><strong id="bp-blocked-reason">-</strong></div>
@@ -301,9 +299,12 @@
                   <div class="blocked-info-item"><span>Selected Auditor</span><strong id="bp-auditor-provider">-</strong></div>
                   <div class="blocked-info-item"><span>Next Prompt Reviewed</span><strong id="bp-next-prompt-reviewed">-</strong></div>
                   <div class="blocked-info-item"><span>Real CLI Enabled</span><strong id="bp-real-cli-enabled">false</strong></div>
+                  <div class="blocked-info-item"><span>Real CLI State</span><strong id="bp-real-cli-arm">DISARMED (compat)</strong></div>
                   <div class="blocked-info-item"><span>Recommended Action</span><strong id="bp-recommended-action">Review blocked reason and choose a resolution.</strong></div>
                 </div>
                 <div class="blocked-actions">
+                  <button id="blocked-real-cli-arm" type="button" hidden>刷新 Real CLI 状态</button>
+                  <button id="blocked-real-cli-revoke" type="button" hidden>停止 Real CLI 会话</button>
                   <button id="blocked-manual-handle" type="button" class="danger">手动处理</button>
                   <button id="blocked-allow-once" type="button">允许本次</button>
                   <button id="blocked-stage-full-permission" type="button">本阶段完全权限</button>
@@ -575,8 +576,7 @@
             </span>
             <button id="builder-connect-btn" type="button" class="connect-btn-inline connect-builder-inline role-connect-button">连接</button>
           </div>
-          <!-- legacy smoke marker: <div class="panel-term-card" -->
-          <div class="panel-term-card terminal-card" data-terminal-card="terminal-card">
+                    <div class="panel-term-card terminal-card" data-terminal-card="terminal-card">
             <div class="terminal-title-row term-card-head" data-terminal-title-row="terminal-title-row">
               <span class="term-card-title">Worker Terminal</span>
             </div>
@@ -643,10 +643,10 @@
         </div>
         <span class="status-divider"></span>
         <div class="status-item progress-group" id="global-progress-group">
-          <span class="status-label">总体进度</span>
-          <strong id="global-progress" class="status-value progress-value">0%</strong>
+          <span id="global-progress-label" class="status-label">就绪</span>
+          <span id="global-runtime" class="status-value runtime-value" style="display:none;min-width:6ch;">00:00</span>
           <div class="status-progress-bar" id="global-progress-bar" aria-label="总体进度条">
-            <div id="global-progress-bar-fill" class="status-progress-fill" style="width:0%" data-progress="0"></div>
+            <div id="global-progress-bar-fill" class="status-progress-fill indeterminate" style="display:none"></div>
           </div>
         </div>
         <span class="status-divider"></span>

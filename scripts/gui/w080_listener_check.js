@@ -35,4 +35,5 @@ async function go(){
   }catch(e){console.log('ERR: '+e.message);process.exit(1);}
 }
 });
+});
 }).on('error',function(){process.exit(1);});

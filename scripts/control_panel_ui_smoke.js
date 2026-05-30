@@ -26,12 +26,12 @@ function getJson(url) {
 }
 
 async function waitForPage() {
-  const s = Date.now();
-  while (Date.now() - s < timeoutMs) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
     try {
       const pages = await getJson(`http://127.0.0.1:${port}/json`);
-      const p = pages.find((i) => i.type === 'page' && i.webSocketDebuggerUrl);
-      if (p) return p;
+      const page = pages.find((i) => i.type === 'page' && i.webSocketDebuggerUrl);
+      if (page) return page;
     } catch (_) { await wait(250); }
   }
   throw new Error('Page debugger target not found.');
@@ -71,6 +71,15 @@ function check(label, condition) {
   console.log(`[PASS] ${label}`);
 }
 
+async function waitForRendererReady() {
+  const started = Date.now();
+  while (Date.now() - started < 12000) {
+    if (await evaluate(`document.getElementById('renderer-ready')?.textContent === 'true'`)) return;
+    await wait(150);
+  }
+  throw new Error('Renderer did not become ready.');
+}
+
 async function main() {
   electronProcess = spawn(electronPath, [`--remote-debugging-port=${port}`, '.'], {
     cwd: process.cwd(),
@@ -85,39 +94,36 @@ async function main() {
     if (document.readyState === 'complete') r(true);
     else window.addEventListener('load', () => r(true), { once: true });
   })`);
+  await waitForRendererReady();
 
-  // TEST 1: Topbar buttons exist in correct order: 竞标模式 / 预览 / 设置
-  const topbarBtns = await evaluate(`Array.from(document.querySelectorAll('.topbar button')).map(b => b.textContent.trim())`);
-  check('Topbar: Bidding button exists', topbarBtns.includes('竞标模式'));
-  check('Topbar: Preview button exists', topbarBtns.includes('预览'));
-  check('Topbar: Settings button exists', topbarBtns.includes('设置'));
-  check('Topbar order: 竞标模式/预览/设置', topbarBtns[0] === '竞标模式' && topbarBtns[1] === '预览' && topbarBtns[2] === '设置');
+  const layout = await evaluate(`({
+    reviewerTitle: document.querySelector('[aria-label="Reviewer slot panel"] h1')?.textContent,
+    supervisorTitle: document.querySelector('[aria-label="Supervisor slot (optional)"] h1')?.textContent,
+    workerTitle: document.querySelector('[aria-label="Worker slot panel"] h1')?.textContent,
+    bottomActions: Array.from(document.querySelectorAll('.status-actions button')).map((b) => b.id),
+    hasSettingsPanel: Boolean(document.getElementById('settings-panel')),
+    hasLogsPanel: Boolean(document.getElementById('logs-panel')),
+    hasBiddingTopbar: Boolean(document.getElementById('topbar-bidding')),
+    hasPreviewPanel: Boolean(document.getElementById('preview-panel'))
+  })`);
+  check('Reviewer slot title exists', layout.reviewerTitle === 'Reviewer (Slot)');
+  check('Supervisor console title exists', layout.supervisorTitle === '控制台');
+  check('Worker slot title exists', layout.workerTitle === 'Worker (Slot)');
+  check('Bottom Settings action exists', layout.bottomActions.includes('bottom-settings-button'));
+  check('Bottom Logs action exists', layout.bottomActions.includes('bottom-logs-button'));
+  check('Bottom Clear action exists', layout.bottomActions.includes('bottom-reset-project'));
+  check('No old bidding topbar', !layout.hasBiddingTopbar);
+  check('No old preview panel', !layout.hasPreviewPanel);
+  check('Settings panel exists', layout.hasSettingsPanel);
+  check('Logs panel exists', layout.hasLogsPanel);
 
-  // TEST 2: Start button label is "开始"
   const startText = await evaluate(`document.getElementById('start-loop').textContent.trim()`);
   check('Start button label is "开始"', startText === '开始');
 
-  // TEST 3: No "回填 Archive Index" button in main panel
-  const backfillBtn = await evaluate(`document.getElementById('backfill-archive-index')`);
-  check('Archive Index backfill NOT in main panel', backfillBtn === null);
-
-  // TEST 4: Archive Index backfill IS in settings
-  const settingsBackfill = await evaluate(`document.getElementById('settings-backfill') !== null`);
-  check('Archive Index backfill IS in settings', settingsBackfill);
-
-  // TEST 5: No "完全权限" big button in main
-  const fullPermBtn = await evaluate(`document.getElementById('full-permission') === null`);
-  check('Full Permission button removed from main', fullPermBtn);
-
-  // TEST 6: No "竞标模式" button in old button grid
-  const bidBtnOld = await evaluate(`document.getElementById('bid-mode') === null`);
-  check('Bid mode button removed from old location', bidBtnOld);
-
-  // TEST 7: Permission row exists on main page (NOT inside Settings)
   const permInfo = await evaluate(`({
     select: Boolean(document.getElementById('permission-select')),
     options: Array.from(document.querySelectorAll('#permission-select option')).map(o => o.value),
-    note: document.querySelector('.permission-note')?.textContent,
+    note: document.querySelector('.perm-note')?.textContent,
     inSettings: document.getElementById('settings-panel').contains(document.getElementById('permission-select'))
   })`);
   check('Permission select exists', permInfo.select);
@@ -125,10 +131,9 @@ async function main() {
   check('Permission has ALLOW_ONCE option', permInfo.options.includes('ALLOW_ONCE'));
   check('Permission has STAGE_FULL_PERMISSION option', permInfo.options.includes('STAGE_FULL_PERMISSION'));
   check('Permission has PROJECT_FULL_PERMISSION option', permInfo.options.includes('PROJECT_FULL_PERMISSION'));
-  check('Permission note is state-only', permInfo.note === 'state-only');
-  check('Permission is on main page (NOT in Settings)', !permInfo.inSettings);
+  check('Permission note points to scheduler-controlled CLI startup', String(permInfo.note || '').includes('调度器控制'));
+  check('Permission is on main page', !permInfo.inSettings);
 
-  // TEST 8: Main action bar has correct buttons
   const actionBtns = await evaluate(`({
     start: Boolean(document.getElementById('start-loop')),
     run: Boolean(document.getElementById('run-one-round')),
@@ -137,96 +142,32 @@ async function main() {
     stop: Boolean(document.getElementById('stop-loop')),
     takeover: Boolean(document.getElementById('manual-takeover'))
   })`);
-  check('Action bar: Start exists', actionBtns.start);
-  check('Action bar: Run One Round exists', actionBtns.run);
-  check('Action bar: Pause exists', actionBtns.pause);
-  check('Action bar: Resume exists', actionBtns.resume);
-  check('Action bar: Stop exists', actionBtns.stop);
-  check('Action bar: Manual Takeover exists', actionBtns.takeover);
+  for (const [name, exists] of Object.entries(actionBtns)) {
+    check(`Action bar: ${name} exists`, exists);
+  }
 
-  // TEST 9: Settings panel exists and is hidden by default
-  const settingsVisible = await evaluate(`document.getElementById('settings-panel').hidden`);
-  check('Settings panel hidden by default', settingsVisible);
+  check('Settings panel hidden by default', await evaluate(`document.getElementById('settings-panel').hidden`));
+  await evaluate(`document.getElementById('bottom-settings-button').click(); true`);
+  await wait(300);
+  check('Settings opens from bottom action', await evaluate(`!document.getElementById('settings-panel').hidden`));
+  check('Review/memory editor visible in Settings', await evaluate(`document.getElementById('settings-memory-editor') !== null`));
+  check('BLOCKED panel is inside Settings', await evaluate(`document.getElementById('settings-panel').contains(document.getElementById('blocked-panel'))`));
 
-  // TEST 10: Preview panel exists and is hidden by default
-  const previewVisible = await evaluate(`document.getElementById('preview-panel').hidden`);
-  check('Preview panel hidden by default', previewVisible);
-
-  // TEST 11: Open settings, verify no panel overlap
-  await evaluate(`document.getElementById('topbar-settings').click(); true`);
-  await wait(400);
-  const layAfterSettings = await evaluate(`(() => {
+  const noOverlap = await evaluate(`(() => {
     const TOL = 3;
-    function R(el) { if(!el)return null; const r=el.getBoundingClientRect(); return{l:Math.round(r.left),r:Math.round(r.right)}; }
-    const a=R(document.querySelector('[aria-label="Auditor CLI panel"]'));
-    const c=R(document.querySelector('[aria-label="Supervisor CLI"]'));
-    const b=R(document.querySelector('[aria-label="Builder CLI panel"]'));
-    return { auditorOver: a&&c?a.r > c.l + TOL:null, builderOver: b&&c?b.l < c.r - TOL:null };
+    function R(el) { if (!el) return null; const r = el.getBoundingClientRect(); return { l: r.left, r: r.right }; }
+    const a = R(document.querySelector('[aria-label="Reviewer slot panel"]'));
+    const c = R(document.querySelector('[aria-label="Supervisor slot (optional)"]'));
+    const b = R(document.querySelector('[aria-label="Worker slot panel"]'));
+    return Boolean(a && c && b && a.r <= c.l + TOL && b.l >= c.r - TOL);
   })()`);
-  check('Settings open: Auditor does NOT overlap Supervisor', !layAfterSettings.auditorOver);
-  check('Settings open: Builder does NOT overlap Supervisor', !layAfterSettings.builderOver);
+  check('Slot panels do not overlap', noOverlap);
 
-  // Close settings
-  await evaluate(`document.getElementById('settings-panel').hidden = true; true`);
-
-  // TEST 12: Open preview, verify no panel overlap
-  await evaluate(`document.getElementById('topbar-preview').click(); true`);
-  await wait(400);
-  const layAfterPreview = await evaluate(`(() => {
-    const TOL = 3;
-    function R(el) { if(!el)return null; const r=el.getBoundingClientRect(); return{l:Math.round(r.left),r:Math.round(r.right)}; }
-    const a=R(document.querySelector('[aria-label="Auditor CLI panel"]'));
-    const c=R(document.querySelector('[aria-label="Supervisor CLI"]'));
-    const b=R(document.querySelector('[aria-label="Builder CLI panel"]'));
-    return { auditorOver: a&&c?a.r > c.l + TOL:null, builderOver: b&&c?b.l < c.r - TOL:null };
-  })()`);
-  check('Preview open: Auditor does NOT overlap Supervisor', !layAfterPreview.auditorOver);
-  check('Preview open: Builder does NOT overlap Supervisor', !layAfterPreview.builderOver);
-
-  await evaluate(`document.getElementById('preview-panel').hidden = true; true`);
-
-  // TEST 13: Status grid has only 6 cards
-  const statusCards = await evaluate(`document.querySelectorAll('.status-grid-compact .metric').length`);
-  check('Status grid has 6 cards (simplified)', statusCards === 6);
-
-  // TEST 14: Control panel content does not overflow
   const cpOverflow = await evaluate(`(() => {
-    const cp = document.querySelector('[aria-label="Supervisor CLI"]');
+    const cp = document.querySelector('[aria-label="Supervisor slot (optional)"]');
     return cp.scrollWidth <= cp.clientWidth + 2;
   })()`);
   check('Supervisor panel does not overflow horizontally', cpOverflow);
-
-  // TEST 17: Review/Handoff panel NOT on main page
-  const reviewOnMain = await evaluate(`document.getElementById('memory-editor') !== null || document.getElementById('handoff-editor') !== null`);
-  check('Review/Handoff panel NOT on main page', !reviewOnMain);
-
-  // TEST 18: Main page does NOT show Settings content by default
-  const settingsVisibleDefault = await evaluate(`document.getElementById('settings-panel') && !document.getElementById('settings-panel').hidden`);
-  check('Settings panel NOT visible by default', !settingsVisibleDefault);
-
-  // TEST 19: Permission visible by default on main page
-  const permVisibleDefault = await evaluate(`document.getElementById('permission-select').offsetParent !== null`);
-  check('Permission dropdown visible by default', permVisibleDefault);
-
-  // TEST 20: BLOCKED panel is inside Settings (not on main page)
-  const blockedInSettings = await evaluate(`
-    document.getElementById('blocked-panel') && document.getElementById('settings-panel').contains(document.getElementById('blocked-panel'))
-  `);
-  check('BLOCKED panel exists and is inside Settings', blockedInSettings);
-
-  // TEST 21: Click Settings, verify Review panel content visible in Settings
-  await evaluate(`document.getElementById('topbar-settings').click(); true`);
-  await wait(400);
-  const reviewInSettings = await evaluate(`document.getElementById('settings-memory-editor') !== null`);
-  check('Review/memory editor visible after clicking Settings', reviewInSettings);
-  await evaluate(`document.getElementById('settings-panel').hidden = true; true`);
-
-  // TEST 22: Preview shows placeholder only
-  await evaluate(`document.getElementById('topbar-preview').click(); true`);
-  await wait(400);
-  const previewPlaceholderOnly = await evaluate(`document.querySelector('.preview-placeholder') !== null`);
-  check('Preview shows placeholder', previewPlaceholderOnly);
-  await evaluate(`document.getElementById('preview-panel').hidden = true; true`);
 
   console.log('');
   console.log('control panel UI smoke PASS');

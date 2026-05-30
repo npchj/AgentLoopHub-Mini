@@ -39,7 +39,7 @@ const maxWidth = Number(maxWidthMatch && maxWidthMatch[1] || 9999);
 console.log('\n=== W056 FIX19 BOTTOM PROGRESS COMPACT SMOKE ===\n');
 
 check('progress group exists', html.includes('id="global-progress-group"') && css.includes('.progress-group'));
-check('progress percent and bar share same DOM group', progressGroup.includes('id="global-progress"') && progressGroup.includes('id="global-progress-bar"'));
+check('progress label and bar share same DOM group', progressGroup.includes('id="global-progress-label"') && progressGroup.includes('id="global-progress-bar"'));
 check('progress bar width is at most 200px', barWidth <= 200 && maxWidth <= 200);
 check('progress group is compact and does not flex across footer', /flex\s*:\s*0\s+0\s+auto/.test(progressGroupRule));
 check('clear/log/settings buttons remain visible in footer DOM', ['bottom-reset-project', 'bottom-logs-button', 'bottom-settings-button'].every((id) => html.includes(`id="${id}"`)));

@@ -5,7 +5,7 @@
   "checks": {
     "opencode_commandPath": {
       "ok": true,
-      "detail": "C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd"
+      "detail": "%APPDATA%\\npm\\opencode.cmd"
     },
     "opencode_oneShotReady": {
       "ok": true,
@@ -61,7 +61,7 @@
     }
   },
   "openCodeDirectProbeResult": {
-    "commandPath": "C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd",
+    "commandPath": "%APPDATA%\\npm\\opencode.cmd",
     "version": "1.15.10",
     "oneShotReady": false,
     "directVisiblePtyReady": true,

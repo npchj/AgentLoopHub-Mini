@@ -1,12 +1,18 @@
 const { spawn } = require('child_process');
 const http = require('http');
+const os = require('os');
+const path = require('path');
 
-const cmdPath = 'C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd';
+const npmBinDir = process.env.APPDATA
+  ? path.join(process.env.APPDATA, 'npm')
+  : path.join(os.homedir(), 'AppData', 'Roaming', 'npm');
+const cmdPath = process.env.OPENCODE_CMD || path.join(npmBinDir, 'opencode.cmd');
+const projectDir = path.resolve(__dirname, '..');
 
 console.log('Starting opencode serve on port 4096...');
 const child = spawn(cmdPath, ['serve', '--port', '4096', '--print-logs'], {
   shell: true, windowsHide: true, stdio: 'pipe',
-  cwd: 'C:\\AgentLoopHub Mini', env: Object.assign({}, process.env)
+  cwd: projectDir, env: Object.assign({}, process.env)
 });
 
 let stderr = '';

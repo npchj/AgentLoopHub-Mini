@@ -101,7 +101,11 @@ async function triggerBlocked() {
       last_gate_result: 'SMOKE_TEST_GATE',
       blocked_action: 'SMOKE_TEST_TRIGGER',
       selected_builder_provider: s.selected_builder_provider || 'Mock',
-      selected_auditor_provider: s.selected_auditor_provider || 'Mock'
+      selected_auditor_provider: s.selected_auditor_provider || 'Mock',
+      real_cli_integration_enabled: false,
+      real_cli_manual_arm_state: 'DISARMED',
+      real_cli_spawn_allowed: false,
+      real_cli_dry_run_only: true
     });
     return true;
   })()`);
@@ -133,6 +137,8 @@ async function main() {
   // Clean workspace blocked state before test
   try {
     const sp = path.join(process.cwd(), 'workspace', 'state.json');
+    const armPath = path.join(process.cwd(), 'workspace', 'real_cli_arm_state.json');
+    if (fs.existsSync(armPath)) fs.unlinkSync(armPath);
     if (fs.existsSync(sp)) {
       const s = JSON.parse(fs.readFileSync(sp, 'utf8'));
       s.status = 'IDLE';
@@ -141,6 +147,15 @@ async function main() {
       s.blocked_action = '';
       s.manual_intervention_required = false;
       s.stopped_by_user = false;
+      s.real_cli_integration_enabled = false;
+      s.real_cli_manual_arm_state = 'DISARMED';
+      s.real_cli_spawn_allowed = false;
+      s.real_cli_dry_run_only = true;
+      s.real_cli_arm_id = '';
+      s.real_cli_arm_run_id = '';
+      s.real_cli_arm_provider_signature = '';
+      s.real_cli_arm_target_dir = '';
+      s.real_cli_arm_expires_at = '';
       fs.writeFileSync(sp, JSON.stringify(s, null, 2));
     }
   } catch (_) {}

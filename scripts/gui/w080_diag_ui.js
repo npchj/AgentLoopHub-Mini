@@ -12,4 +12,5 @@ while(true){if(b.length<2)break;var op=b[0]&0xf;var ln=b[1]&0x7f;var off=2;if(ln
 });
 function send(id,method,params){pending[id]=function(m){if(m.error)console.log('ERR:'+JSON.stringify(m.error));else{var v=m.result&&m.result.result&&m.result.result.value;console.log(v||'no value');}};var raw=Buffer.from(JSON.stringify({id:id,method:method,params:params}),'utf8');var mk=c.randomBytes(4),mb=Buffer.alloc(raw.length);for(var i=0;i<raw.length;i++)mb[i]=raw[i]^mk[i%4];var h2=Buffer.alloc(6);h2[0]=0x81;h2[1]=0x80|raw.length;mk.copy(h2,2);s.write(Buffer.concat([h2,mb]));}
 });
+});
 }).on('error',function(e){console.log('ERR:'+e.message)});

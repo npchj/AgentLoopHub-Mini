@@ -85,27 +85,6 @@ function validateTargetDir(targetDir) {
   return { ok: true, targetDir: resolved, reason: '' };
 }
 
-function packageJsonText() {
-  return JSON.stringify({
-    name: 'agentloophub-fix19-target-dir-test',
-    version: '0.0.0',
-    private: true,
-    scripts: {
-      test: 'node tests/run_all_tests.js'
-    }
-  }, null, 2);
-}
-
-function assertSafeFix19TargetDir(targetDir) {
-  const pkgPath = path.join(targetDir, 'package.json');
-  if (!fs.existsSync(pkgPath)) return;
-  try {
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-    if (pkg && pkg.name === 'agentloophub-fix19-target-dir-test') return;
-  } catch (_) {}
-  throw new Error('TARGET_DIR_NOT_FIX19_TEST_FOLDER');
-}
-
 function round1NormalizeTitleText() {
   return [
     'function normalizeTitle(input) {',
@@ -167,8 +146,16 @@ function testsText() {
 }
 
 function ensureBaseProjectFiles(targetDir) {
-  assertSafeFix19TargetDir(targetDir);
-  writeText(path.join(targetDir, 'package.json'), packageJsonText());
+  if (!fs.existsSync(path.join(targetDir, 'package.json'))) {
+    writeText(path.join(targetDir, 'package.json'), JSON.stringify({
+      name: path.basename(targetDir) || 'agentloophub-project',
+      version: '0.0.0',
+      private: true,
+      scripts: {
+        test: 'node tests/run_all_tests.js'
+      }
+    }, null, 2));
+  }
   writeText(path.join(targetDir, 'tests', 'run_all_tests.js'), testsText());
   writeText(path.join(targetDir, 'README.md'), [
     '# AgentLoopHub Fix19 Target Directory Test',

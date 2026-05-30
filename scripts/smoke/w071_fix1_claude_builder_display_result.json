@@ -5,7 +5,7 @@
   "checks": {
     "claude_available": {
       "ok": true,
-      "detail": "path=C:\\Users\\SSJYLNPCHJ\\AppData\\Local\\Microsoft\\WinGet\\Links\\claude.exe oneShot=true"
+      "detail": "path=%LOCALAPPDATA%\\Microsoft\\WinGet\\Links\\claude.exe oneShot=true"
     },
     "execution_mode_for_claude": {
       "ok": true,

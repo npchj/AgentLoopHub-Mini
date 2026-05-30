@@ -5,7 +5,7 @@
   "checks": {
     "opencode_commandPath": {
       "ok": true,
-      "detail": "C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd"
+      "detail": "%APPDATA%\\npm\\opencode.cmd"
     },
     "opencode_version": {
       "ok": true,
@@ -61,7 +61,7 @@
     }
   },
   "openCodeSlotResult": {
-    "commandPath": "C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd",
+    "commandPath": "%APPDATA%\\npm\\opencode.cmd",
     "version": "1.15.10",
     "workerSlotReady": true,
     "nativeTuiVisible": true,

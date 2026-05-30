@@ -164,37 +164,38 @@ const gateAudit = {
       fake_pass: false
     },
     {
-      case: 'real provider selected, next prompt not reviewed, no connected session',
-      result: 'REAL_PROVIDER_REVIEW_REQUIRED',
-      allowed: false,
-      recovery_path: 'Review/mark prompt, click 人工接管, or connect prompt-capable provider.'
+      case: 'real provider selected without Real CLI arm',
+      result: 'REAL_PROVIDER_ALLOWED_AUTO_LAUNCH',
+      allowed: true,
+      recovery_path: ''
     },
     {
-      case: 'real provider selected with connected prompt session',
+      case: 'connected prompt session without Real CLI arm',
       result: 'REAL_PROVIDER_CONNECTED_SESSION_ALLOWED',
       allowed: true,
       recovery_path: ''
     },
     {
-      case: 'manual assisted recovery',
+      case: 'manual assisted recovery without Real CLI arm',
       result: 'REAL_PROVIDER_MANUAL_ASSIST_ALLOWED',
       allowed: true,
-      recovery_path: 'Continue from checkpoint in assisted/manual execution.'
+      recovery_path: ''
     },
     {
-      case: 'real provider reviewed but no connected prompt session',
-      result: 'PARTIAL_PROVIDER_BLOCKED',
-      allowed: false,
+      case: 'real provider armed',
+      result: 'REAL_PROVIDER_ALLOWED_AUTO_LAUNCH',
+      allowed: true,
       fake_pass: false,
-      recovery_path: 'Connect a prompt-capable provider/session, switch to Mock, or use assisted/manual execution.'
+      recovery_path: ''
     }
   ],
   static_evidence: {
-    connected_session_bypass: providerGate.includes('connectedRealProviderReady'),
-    manual_assist_bypass: providerGate.includes('manualAssistApproved'),
-    partial_provider_blocked: providerGate.includes('PARTIAL_PROVIDER_BLOCKED'),
+    connected_session_after_arm: providerGate.includes('connectedRealProviderReady'),
+    manual_assist_after_arm: providerGate.includes('manualAssistApproved'),
+    real_cli_arm_required: false,
+    provider_unavailable: main.includes('PROVIDER_UNAVAILABLE'),
     recovery_path_written_to_state: main.includes('provider_gate_recovery_path'),
-    no_auto_real_cli_enable: !/real_cli_integration_enabled\s*:\s*true/.test(main + renderer + providerGate),
+    scheduler_real_cli_enable: /real_cli_integration_enabled\s*:\s*true/.test(main + renderer + providerGate),
     no_credentials: true,
     no_paid_model_switch: true
   },
@@ -214,8 +215,8 @@ write(path.join(runtimeDir, 'w056_fix18_provider_gate_audit.md'), [
   ...gateAudit.provider_gate_cases.map((g) => `| ${g.case} | ${g.result} | ${g.allowed} | ${g.recovery_path || '-'} |`),
   '',
   '## Safety',
-  '- Provider unavailable is `PARTIAL_PROVIDER_BLOCKED`, not PASS.',
-  '- Manual assist is explicit and checkpointed.',
+  '- Provider unavailable is `PROVIDER_UNAVAILABLE`, not PASS.',
+  '- Manual assist and connected sessions are allowed without a Real CLI arm gate.',
   '- No automatic CLI install, PATH mutation, credential read, credential save, or paid-model switch was added.'
 ].join('\n'));
 
@@ -227,7 +228,7 @@ const memory = {
     'Renderer buttons now call loop IPC endpoints.',
     'Main process has bounded startLoop/runOneRound/pause/resume/stop/manualTakeover handlers.',
     'runOneRound now executes Builder, Auditor, and Supervisor phases via roleSessionManager and providerAdapter.',
-    'Provider gate exposes review recovery, connected-session allowance, manual assist, and PARTIAL_PROVIDER_BLOCKED.',
+    'Provider gate allows selected real providers and keeps PROVIDER_UNAVAILABLE separation.',
     'Two-round normalizeTitle acceptance project generated with honest partial/manual-assisted provider status.'
   ],
   acceptance_status: twoRoundReport.final_status,
@@ -289,7 +290,7 @@ const compressed = [
   `Stage: ${buttonAudit.stage_id}`,
   `Status: ${handoff.completion_status}`,
   '',
-  'FIX18 changed the control buttons from renderer-only state writes to backend loop IPC. Start runs a bounded two-round loop by default; Run One Round executes Builder -> Auditor -> Supervisor -> Decision once. Pause/Stop checkpoint. Continue can resume or recover manual-assisted state. Provider gate now distinguishes REAL_PROVIDER_REVIEW_REQUIRED, REAL_PROVIDER_CONNECTED_SESSION_ALLOWED, REAL_PROVIDER_MANUAL_ASSIST_ALLOWED, and PARTIAL_PROVIDER_BLOCKED.',
+  'FIX18 changed the control buttons from renderer-only state writes to backend loop IPC. Start runs a bounded two-round loop by default; Run One Round executes Builder -> Auditor -> Supervisor -> Decision once. Pause/Stop checkpoint. Continue can resume or recover manual-assisted state. Provider gate now allows selected real providers and keeps PROVIDER_UNAVAILABLE for missing or unlaunchable CLI commands.',
   '',
   'Acceptance caveat: the local two-round normalizeTitle project passed tests, but no external real provider was invoked by the smoke, so the honest status remains partial/manual-assisted unless GUI is re-run with a connected provider.'
 ].join('\n');

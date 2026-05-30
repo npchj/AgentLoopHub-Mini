@@ -97,13 +97,18 @@ warn('out package directory exists', dirExists('out'), 'out/ directory not found
 // 14. out make directory exists
 warn('out make directory exists', dirExists('out/make'), 'out/make/ directory not found (may be expected if make not yet run)');
 
-// 15. real_cli_integration_enabled check in source code
-const mainJsHasRealCliDisabled = fileNotContains('electron/main.js', 'real_cli_integration_enabled: true') &&
-  fileContains('electron/main.js', 'real_cli_integration_enabled: false');
-check('real_cli_integration_enabled is false in main.js', mainJsHasRealCliDisabled);
+// 15. Real CLI scheduler-controlled enablement check in source code
+const mainJsHasSchedulerRealCli = fileContains('electron/main.js', 'schedulerRealCliPatch') &&
+  fileContains('electron/main.js', 'PROVIDER_UNAVAILABLE') &&
+  fileContains('electron/main.js', 'real_cli_spawn_allowed: Boolean(gateDecision.realCliStartupAllowed)');
+check('Real CLI startup is scheduler-controlled with provider unavailable checks', mainJsHasSchedulerRealCli);
 
-const providerGateHasRealCliDisabled = fileContains('src/loop/providerGate.js', 'realCliIntegrationEnabled = false');
-check('realCliIntegrationEnabled default is false in providerGate.js', providerGateHasRealCliDisabled);
+const stateManagerDefaultsRealCliDisabled = fileContains('src/state/stateManager.js', 'real_cli_integration_enabled: false') &&
+  fileContains('src/state/stateManager.js', "real_cli_manual_arm_state: 'DISARMED'");
+check('real_cli_integration_enabled defaults false in stateManager.js', stateManagerDefaultsRealCliDisabled);
+
+const providerGateAllowsRealCli = fileContains('src/loop/providerGate.js', 'reason: \'REAL_PROVIDER_ALLOWED_AUTO_LAUNCH\'');
+check('providerGate allows selected real providers without manual arm', providerGateAllowsRealCli);
 
 // 16. Infinite loop check
 const mainJsHasLoopGuard = fileContains('electron/main.js', 'runOneRound');
@@ -201,8 +206,8 @@ check('internalMockRunner imported in main.js', fileContains('electron/main.js',
 // 41. isInternalMock check in main.js
 check('isInternalMock flag in main.js', fileContains('electron/main.js', 'isInternalMock'));
 
-// 42. internal mock runner called in main.js
-check('runInternalMockRound called in main.js', fileContains('electron/main.js', 'runInternalMockRound'));
+// 42. internal mock runner path is wired through the provider adapter
+check('internal mock runner wired through providerAdapter', fileContains('src/loop/providerAdapter.js', 'internalMockRunner') && fileContains('src/loop/providerAdapter.js', 'invokeMockPrompt'));
 
 // 43. UI layout fix: overflow hidden on shell
 check('shell has overflow hidden', fileContains('src/style.css', 'overflow: hidden'));
@@ -226,8 +231,8 @@ check('docs/popup-layout-regression-fix.md exists', fileExists('docs/popup-layou
 // 49. CSS: has proper containment (no old duplicate rules)
 check('CSS has proper containment', (() => {
   const css = fs.readFileSync(path.join(projectDir, 'src', 'style.css'), 'utf8');
-  return css.includes('.shell') && css.includes('overflow: hidden') &&
-         css.includes('contain: strict') && css.includes('isolation: isolate');
+  return css.includes('.app-shell') && css.includes('overflow: hidden') &&
+         (css.includes('contain: strict') || css.includes('contain: layout paint'));
 })());
 
 // 50. CSS: contain strict on terminal-container
@@ -236,8 +241,8 @@ check('terminal-container has contain: strict', fileContains('src/style.css', 'c
 // 51. CSS: xterm-helper-textarea contained
 check('xterm-helper-textarea has position absolute containment', fileContains('src/style.css', 'xterm-helper-textarea'));
 
-// 52. CSS: isolation isolate on shell
-check('shell has isolation: isolate', fileContains('src/style.css', 'isolation: isolate'));
+// 52. CSS: current app shell is isolated by grid/root overflow containment
+check('app shell has overflow containment', fileContains('src/style.css', '.app-shell') && fileContains('src/style.css', 'overflow: hidden'));
 
 // 53. CSS: no negative margin hacks
 check('No negative margin in style.css', !fileContains('src/style.css', 'margin: -'));
@@ -248,11 +253,11 @@ check('control panel z-index is 2', fileContains('src/style.css', 'z-index: 2'))
 // 55. UI smoke + panel simplification
 check('control_panel_ui_smoke.js exists', fileExists('scripts/control_panel_ui_smoke.js'));
 check('docs/control-panel-simplification.md exists', fileExists('docs/control-panel-simplification.md'));
-check('Topbar buttons in index.html', fileContains('src/index.html', 'topbar-settings') && fileContains('src/index.html', 'topbar-bidding') && fileContains('src/index.html', 'topbar-preview'));
+check('Bottom status actions in index.html', fileContains('src/index.html', 'bottom-settings-button') && fileContains('src/index.html', 'bottom-logs-button') && fileContains('src/index.html', 'bottom-reset-project'));
 check('Start button label is 开始', fileContains('src/index.html', '>开始</button>'));
 check('Permission select in index.html', fileContains('src/index.html', 'permission-select'));
 check('Settings panel in index.html', fileContains('src/index.html', 'settings-panel'));
-check('Preview panel in index.html', fileContains('src/index.html', 'preview-panel'));
+check('Next prompt preview in settings HTML', fileContains('src/index.html', 'settings-next-prompt-preview'));
 check('Backfill button NOT in main action area', !fileContains('src/index.html', 'id="backfill-archive-index"'));
 check('Settings backfill button exists', fileContains('src/index.html', 'settings-backfill'));
 
@@ -292,10 +297,10 @@ check('goose in registry', fileContains('src/providerRegistry.js', "'goose'"));
 check('custom in registry', fileContains('src/providerRegistry.js', "'custom'"));
 check('no where.exe in registry', !fileContains('src/providerRegistry.js', 'where.exe'));
 check('no provider --version in registry', !fileContains('src/providerRegistry.js', '--version'));
-check('spawnAllowed=false for real-like', (() => {
+check('spawnAllowed=true for scheduler-controlled real-like providers', (() => {
   const reg = require('../src/providerRegistry');
   const realLike = reg.getRealLikeProviders();
-  return realLike.every((p) => p.spawnAllowed === false);
+  return realLike.every((p) => p.spawnAllowed === true);
 })());
 
 // 56. Session lifecycle and fresh context guard
@@ -319,7 +324,7 @@ check('Session lifecycle in settings HTML', fileContains('src/index.html', 'sett
 check('Gate dry-run in settings HTML', fileContains('src/index.html', 'settings-gate-dry-run'));
 check('Preflight in settings HTML', fileContains('src/index.html', 'settings-real-cli-preflight'));
 check('oneShot settings section in index.html', fileContains('src/index.html', 'settings-one-shot-ledger'));
-check('No armed state persisted', fileContains('src/loop/manualArmGate.js', "armState = 'DISARMED'"));
+check('Armed state is scoped and restart-cleared', fileContains('src/loop/manualArmGate.js', 'RESTART_REQUIRED') && fileContains('src/loop/manualArmGate.js', 'processSessionId'));
 
 // 58. Manual approval protocol and arm ceremony
 check('manualApprovalProtocol.js exists', fileExists('src/loop/manualApprovalProtocol.js'));
@@ -414,7 +419,7 @@ check('oneShot refresh button in index.html', fileContains('src/index.html', 'se
 check('No enable real CLI button in W033 additions', !fileContains('src/index.html', 'enable-real-cli'));
 check('No custom enable button added', !fileContains('src/index.html', 'enable-custom'));
 check('No infinite loop button added', !fileContains('src/index.html', 'infinite-loop'));
-check('Topbar still 3 buttons only', fileContains('src/index.html', 'topbar-settings') && fileContains('src/index.html', 'topbar-bidding') && fileContains('src/index.html', 'topbar-preview'));
+check('Bottom status actions remain compact', fileContains('src/index.html', 'bottom-settings-button') && fileContains('src/index.html', 'bottom-logs-button') && fileContains('src/index.html', 'bottom-reset-project'));
 check('Start button label still 开始', fileContains('src/index.html', '>开始</button>'));
 check('Permission dropdown still present', fileContains('src/index.html', 'permission-select'));
 check('No where.exe in oneShotApproval', !fileContains('src/loop/realCliOneShotApproval.js', 'where.exe'));
@@ -462,7 +467,7 @@ check('W034 provider status: no config/credential reads', fileContains('src/loop
 check('No where.exe in W034 modules', !fileContains('src/loop/w034EvidenceVerifier.js', 'where.exe') && !fileContains('src/loop/w034ConsumedApprovalGuard.js', 'where.exe') && !fileContains('src/loop/w034ProviderStatus.js', 'where.exe'));
 check('No opencode --version in W034 modules', !fileContains('src/loop/w034EvidenceVerifier.js', '--version') && !fileContains('src/loop/w034ConsumedApprovalGuard.js', '--version') && !fileContains('src/loop/w034ProviderStatus.js', '--version'));
 check('No credential read in W034 modules', fileContains('src/loop/w034EvidenceVerifier.js', 'credential_read_false') || fileContains('src/loop/w034EvidenceVerifier.js', 'credentialRead'));
-check('Topbar still 3 buttons after W034', fileContains('src/index.html', 'topbar-settings') && fileContains('src/index.html', 'topbar-bidding') && fileContains('src/index.html', 'topbar-preview'));
+check('Bottom status actions still compact after W034', fileContains('src/index.html', 'bottom-settings-button') && fileContains('src/index.html', 'bottom-logs-button') && fileContains('src/index.html', 'bottom-reset-project'));
 check('Start button still label 开始 after W034', fileContains('src/index.html', '>开始</button>'));
 check('Permission dropdown still present after W034', fileContains('src/index.html', 'permission-select'));
 check('No enable real CLI button after W034', !fileContains('src/index.html', 'enable-real-cli'));

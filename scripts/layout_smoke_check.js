@@ -82,9 +82,9 @@ async function checkLayout() {
       return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), width: Math.round(r.width), height: Math.round(r.height) };
     }
 
-    const auditorPanel = document.querySelector('[aria-label="Auditor CLI panel"]');
-    const controlPanel = document.querySelector('[aria-label="Supervisor CLI"]');
-    const builderPanel = document.querySelector('[aria-label="Builder CLI panel"]');
+    const auditorPanel = document.querySelector('[aria-label="Reviewer slot panel"]');
+    const controlPanel = document.querySelector('[aria-label="Supervisor slot (optional)"]');
+    const builderPanel = document.querySelector('[aria-label="Worker slot panel"]');
 
     const auditorR = rect(auditorPanel);
     const controlR = rect(controlPanel);
@@ -106,18 +106,18 @@ async function checkLayout() {
 
     const controlElements = {
       projectDirectory: Boolean(document.getElementById('project-dir')),
-      projectGoal: Boolean(document.getElementById('project-goal')),
+      projectGoal: Boolean(document.getElementById('goal-edit-btn')),
       supervisorSelect: Boolean(document.getElementById('supervisor-select')),
       supervisorTerminal: Boolean(document.getElementById('supervisor-terminal')),
-      statusGrid: Boolean(document.querySelector('.status-grid')),
+      statusGrid: Boolean(document.querySelector('.global-status-bar')),
       blockedPanelExists: Boolean(blockedPanel),
       runButton: Boolean(document.getElementById('run-one-round')),
       permissionSelect: Boolean(document.getElementById('permission-select'))
     };
 
     const sidePanelElements = {
-      auditorSelect: Boolean(document.querySelector('[aria-label="Auditor CLI panel"] #auditor-select')),
-      builderSelect: Boolean(document.querySelector('[aria-label="Builder CLI panel"] #builder-select')),
+      auditorSelect: Boolean(document.querySelector('[aria-label="Reviewer slot panel"] #auditor-select')),
+      builderSelect: Boolean(document.querySelector('[aria-label="Worker slot panel"] #builder-select')),
       auditorBadge: Boolean(document.getElementById('auditor-status-badge')),
       builderBadge: Boolean(document.getElementById('builder-status-badge'))
     };
@@ -133,7 +133,8 @@ async function checkLayout() {
       });
     });
 
-    const hasOverflowHidden = window.getComputedStyle(document.querySelector('.shell')).overflow === 'hidden';
+    const shell = document.querySelector('.app-shell');
+    const hasOverflowHidden = window.getComputedStyle(shell).overflow === 'hidden';
 
     return {
       window: { innerWidth: window.innerWidth, innerHeight: window.innerHeight },
@@ -150,8 +151,8 @@ async function checkLayout() {
       builderTermOverflow,
       xtermViewports,
       hasOverflowHidden,
-      shellDisplay: window.getComputedStyle(document.querySelector('.shell')).display,
-      shellGridCols: window.getComputedStyle(document.querySelector('.shell')).gridTemplateColumns,
+      shellDisplay: window.getComputedStyle(shell).display,
+      shellGridCols: window.getComputedStyle(shell).gridTemplateColumns,
       controlOverflowY: window.getComputedStyle(controlPanel).overflowY,
       controlZIndex: window.getComputedStyle(controlPanel).zIndex
     };
@@ -179,6 +180,11 @@ async function main() {
     if (document.readyState === 'complete') resolve(true);
     else window.addEventListener('load', () => resolve(true), { once: true });
   })`);
+  const readyStarted = Date.now();
+  while (Date.now() - readyStarted < 12000) {
+    if (await evaluate(`document.getElementById('renderer-ready')?.textContent === 'true'`)) break;
+    await wait(150);
+  }
 
   // Check layout at default window size
   let layout = await checkLayout();

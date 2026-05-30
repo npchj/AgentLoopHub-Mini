@@ -1,9 +1,12 @@
 # W082: Run all W082 e2e tests
 # Usage: .\scripts\e2e\run_w082_five_round.ps1
 
+param(
+    [string]$ProjectDir = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path,
+    [string]$TargetDir = (Join-Path $env:TEMP "AGLH_FIX22_REAL_AUTO")
+)
+
 $ErrorActionPreference = "Stop"
-$ProjectDir = "C:\AgentLoopHub Mini"
-$TargetDir = "C:\MINICS\AGLH_FIX22_REAL_AUTO"
 
 Write-Host "=== W082 FIVE ROUND AUTO TEST SUITE ===" -ForegroundColor Cyan
 Write-Host "Project: $ProjectDir"

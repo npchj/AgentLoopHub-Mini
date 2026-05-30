@@ -80,7 +80,8 @@
     "test:w088:run-targetdir-isolation": "node scripts/smoke/w088_run_targetdir_isolation_smoke.js",
     "test:w088:evidence-exitcode-success": "node scripts/smoke/w088_evidence_exitcode_success_smoke.js",
     "test:w088:supervisor-timer": "node scripts/smoke/w088_supervisor_timer_smoke.js",
-    "test:w088:all": "npm run test:w088:provider-gate && npm run test:w088:pty-auto-approval && npm run test:w088:run-targetdir-isolation && npm run test:w088:evidence-exitcode-success && npm run test:w088:supervisor-timer"
+    "test:w088:all": "npm run test:w088:provider-gate && npm run test:w088:pty-auto-approval && npm run test:w088:run-targetdir-isolation && npm run test:w088:evidence-exitcode-success && npm run test:w088:supervisor-timer",
+    "test:smoke:all": "node scripts/smoke/all.js"
   },
   "dependencies": {
     "node-pty": "^1.0.0",

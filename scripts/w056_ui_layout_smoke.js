@@ -42,7 +42,7 @@ check('global-status-bar exists', html.indexOf('global-status-bar') !== -1);
 check('.global-status-bar display:flex', css.match(/\.global-status-bar[^}]*display\s*:\s*flex/gi) !== null);
 check('global-status-bar min-height', css.match(/\.global-status-bar[^}]*min-height\s*:\s*42px/gi) !== null);
 check('global-status-bar flex-shrink:0', css.match(/\.global-status-bar[^}]*flex-shrink\s*:\s*0/gi) !== null);
-check('7 status items', hasId(html, 'global-status') && hasId(html, 'global-round-id') && hasId(html, 'global-stage-id') && hasId(html, 'global-audit-result') && hasId(html, 'global-fail-count') && hasId(html, 'global-progress') && hasId(html, 'global-log-status'));
+check('7 status items', hasId(html, 'global-status') && hasId(html, 'global-round-id') && hasId(html, 'global-stage-id') && hasId(html, 'global-audit-result') && hasId(html, 'global-fail-count') && hasId(html, 'global-progress-label') && hasId(html, 'global-log-status'));
 
 // [5] SETTINGS HIDDEN
 console.log('\n[5] Settings hidden');

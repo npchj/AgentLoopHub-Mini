@@ -19,7 +19,7 @@ function createBlockedState(reason, context = {}) {
     selected_auditor_provider: context.selected_auditor_provider || 'mock',
     next_prompt_reviewed: Boolean(context.next_prompt_reviewed),
     real_provider_selected: Boolean(context.real_provider_selected),
-    real_cli_integration_enabled: Boolean(context.real_cli_integration_enabled !== false),
+    real_cli_integration_enabled: context.real_cli_integration_enabled === true,
     full_permission_enabled: Boolean(context.full_permission_enabled),
     full_permission_scope: context.full_permission_scope || 'NONE',
     full_permission_state_only: true,
@@ -49,7 +49,7 @@ function isFullPermissionStateOnly() {
 function assertFullPermissionDoesNotBypassProviderGate() {
   return {
     ok: true,
-    message: 'Full permission is state-only. Provider gate is not bypassed.',
+    message: 'Permission controls are state-only. Real CLI startup is scheduler-controlled by selected provider availability.',
     real_cli_integration_enabled: true,
     custom_command_enabled: false,
     provider_gate_active: true
@@ -65,7 +65,7 @@ function resolveBlockedAction(action, state, context = {}) {
     blocked_action: action,
     blocked_action_at: timestamp,
     blocked_action_note: context.note || '',
-    real_cli_integration_enabled: Boolean(state.real_cli_integration_enabled !== false),
+    real_cli_integration_enabled: state.real_cli_integration_enabled === true,
     full_permission_state_only: true
   };
 
@@ -188,7 +188,7 @@ function buildBlockedHistoryEntry(state) {
     permission_mode: state.permission_mode || 'NONE',
     permission_scope: state.permission_scope || 'NONE',
     full_permission_state_only: true,
-    real_cli_integration_enabled: Boolean(state.real_cli_integration_enabled !== false),
+    real_cli_integration_enabled: state.real_cli_integration_enabled === true,
     custom_command_enabled: false,
     note: state.blocked_action_note || ''
   };
@@ -259,11 +259,20 @@ function readBlockedHistory(workspaceDir) {
   }
 }
 
+function clearBlockedHistory(workspaceDir) {
+  var dir = workspaceDir || path.join(__dirname, '..', '..', 'workspace');
+  var jsonPath = path.join(dir, 'blocked_history.json');
+  var mdPath = path.join(dir, 'blocked_history.md');
+  try { fs.writeFileSync(jsonPath, '[]\n', 'utf8'); } catch (_) {}
+  try { fs.writeFileSync(mdPath, '# Blocked History\n\n(cleared on project completion)\n', 'utf8'); } catch (_) {}
+}
+
 module.exports = {
   createBlockedState,
   resolveBlockedAction,
   appendBlockedHistory,
   readBlockedHistory,
+  clearBlockedHistory,
   permissionModeFromAction,
   isFullPermissionStateOnly,
   assertFullPermissionDoesNotBypassProviderGate,

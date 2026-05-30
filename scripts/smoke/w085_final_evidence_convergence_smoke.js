@@ -167,6 +167,34 @@ try {
     check('overrun records extended mode', sched.extended === true && sched.lastExtendedModeEvent && sched.lastExtendedModeEvent.plannedRounds === 15);
   }
 
+  // 2b. Valid round_artifacts prompts must not be confused with legacy round_##/doc_## evidence.
+  {
+    const targetDir = tempDir('round_artifact_prompt');
+    tempRoots.push(targetDir);
+    const sched = createSched(targetDir);
+    sched.phase = 'AUDITOR_REVIEW';
+    sched.currentRound = 1;
+    const validation = fileMailboxLoop.validateNextBuilderPrompt(sched,
+      'Create the directory auto_adapter_test/round_artifacts/ if it does not exist. Create round_01.txt inside it with content marking it as Round 01 of 15. Create CHAIN_LEDGER.md with a Round 01 entry.',
+      { audit_result: 'FAIL', done: false, round: 1 },
+      { promptSource: 'reviewer' });
+    check('round_artifacts prompt is allowed', validation.valid === true, validation.reason);
+  }
+
+  // 2c. Round count shorthand such as 14/15 is not a filesystem path hint.
+  {
+    const targetDir = tempDir('round_fraction_prompt');
+    tempRoots.push(targetDir);
+    const sched = createSched(targetDir);
+    sched.phase = 'AUDITOR_REVIEW';
+    sched.currentRound = 18;
+    const validation = fileMailboxLoop.validateNextBuilderPrompt(sched,
+      'Create round_13.txt under auto_adapter_test/round_artifacts/ with content for Round 13 and append a Round 13 entry to CHAIN_LEDGER.md. Do not skip ahead to rounds 14/15.',
+      { audit_result: 'PASS', done: false, round: 18 },
+      { promptSource: 'reviewer' });
+    check('round fraction shorthand is not treated as path', validation.valid === true, validation.reason);
+  }
+
   // 3. Verification conflict: stale hardcoded round_doc model conflicts with real auto_adapter criteria.
   {
     const targetDir = tempDir('conflict');

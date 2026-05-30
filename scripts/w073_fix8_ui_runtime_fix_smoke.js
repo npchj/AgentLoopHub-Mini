@@ -2,6 +2,7 @@
 var pd = require('../src/loop/providerDoctor.js');
 var path = require('path');
 var fs = require('fs');
+var os = require('os');
 
 var passCount = 0;
 var failCount = 0;
@@ -108,7 +109,8 @@ test('3d: Claude regression preserved', function() {
 test('4a: Goose path exact', function() {
   var caps = pd.detectAllCapabilities('.', process.cwd());
   var gp = caps.goose.commandPath;
-  if (gp !== 'C:\\Users\\SSJYLNPCHJ\\.local\\bin\\goose.exe') return 'path mismatch: ' + gp;
+  var expected = path.join(os.homedir(), '.local', 'bin', 'goose.exe');
+  if (path.normalize(gp || '') !== path.normalize(expected)) return 'path mismatch: ' + gp;
 });
 
 // ============================================

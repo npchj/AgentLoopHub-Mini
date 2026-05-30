@@ -1,7 +1,12 @@
 const { execSync, spawn } = require('child_process');
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
-const cmdPath = 'C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd';
+const npmBinDir = process.env.APPDATA
+  ? path.join(process.env.APPDATA, 'npm')
+  : path.join(os.homedir(), 'AppData', 'Roaming', 'npm');
+const cmdPath = process.env.OPENCODE_CMD || path.join(npmBinDir, 'opencode.cmd');
 const projectDir = process.cwd();
 const SENTINEL = process.argv[2] || 'ALH_W051_BUILDER_OK';
 const PROMPT = '只输出这一行: ' + SENTINEL;
@@ -39,7 +44,7 @@ if (false) {
 // Test 1: execSync approach (waits for completion)
 console.log('\n=== Attempt execSync ===');
 try {
-  const cmd = '"' + cmdPath + '" run --dir "C:\\AgentLoopHub Mini" "' + PROMPT + '"';
+  const cmd = '"' + cmdPath + '" run --dir "' + projectDir + '" "' + PROMPT + '"';
   const result = execSync(cmd, { encoding: 'utf8', timeout: 120000, windowsHide: true, maxBuffer: 10*1024*1024 });
   const found = result.includes(SENTINEL);
   console.log('EXIT: 0');
@@ -55,9 +60,9 @@ try {
 
 // Test 2: spawn with pipe approach (monitor stdout for sentinel)
 console.log('\n=== Attempt spawn+detect ===');
-const child = spawn('cmd.exe', ['/d', '/c', cmdPath, 'run', '--dir', 'C:\\AgentLoopHub Mini', PROMPT], {
+const child = spawn('cmd.exe', ['/d', '/c', cmdPath, 'run', '--dir', projectDir, PROMPT], {
   shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-  cwd: 'C:\\AgentLoopHub Mini', env: Object.assign({}, process.env)
+  cwd: projectDir, env: Object.assign({}, process.env)
 });
 
 let output = '';

@@ -27,9 +27,9 @@ check('No preview-close in renderer.js', rendererJs.indexOf('preview-close') ===
 
 // [2] PANEL TITLES
 console.log('\n[2] Panel titles');
-check('Control / Supervisor title exists', html.indexOf('Control / Supervisor') !== -1);
-check('Auditor CLI title exists', html.indexOf('Auditor CLI</h1>') !== -1);
-check('Builder CLI title exists', html.indexOf('Builder CLI</h1>') !== -1);
+check('Supervisor console title exists', html.indexOf('title-control') !== -1 && html.indexOf('\u63a7\u5236\u53f0</h1>') !== -1);
+check('Reviewer slot title exists', html.indexOf('Reviewer (Slot)</h1>') !== -1);
+check('Worker slot title exists', html.indexOf('Worker (Slot)</h1>') !== -1);
 
 // [3] PROVIDER SELECTORS AT TOP
 console.log('\n[3] Auditor/Builer provider selectors at top');
@@ -109,7 +109,7 @@ check('Takeover button: purple themed (.act-takeover)', inCss('.act-takeover') &
 // [12] BOTTOM GLOBAL STATUS BAR
 console.log('\n[12] Bottom global status bar');
 check('global-status-bar exists', html.indexOf('global-status-bar') !== -1);
-check('7 status items', hasId(html, 'global-status') && hasId(html, 'global-round-id') && hasId(html, 'global-stage-id') && hasId(html, 'global-audit-result') && hasId(html, 'global-fail-count') && hasId(html, 'global-progress') && hasId(html, 'global-log-status'));
+check('7 status items', hasId(html, 'global-status') && hasId(html, 'global-round-id') && hasId(html, 'global-stage-id') && hasId(html, 'global-audit-result') && hasId(html, 'global-fail-count') && hasId(html, 'global-progress-label') && hasId(html, 'global-log-status'));
 check('Progress bar exists', html.indexOf('status-progress-bar') !== -1 || html.indexOf('global-progress-bar-fill') !== -1);
 check('Log dot CSS exists', inCss('.log-dot'));
 check('Status bar styled in CSS', inCss('.global-status-bar'));

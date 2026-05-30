@@ -5,7 +5,7 @@
   "checks": {
     "opencode_commandPath": {
       "ok": true,
-      "detail": "C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd"
+      "detail": "%APPDATA%\\npm\\opencode.cmd"
     },
     "opencode_version": {
       "ok": true,
@@ -41,7 +41,7 @@
     },
     "direct_visible_pty_readiness_check": {
       "ok": true,
-      "detail": "ready=true reason=SPAWNABLE path=C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd"
+      "detail": "ready=true reason=SPAWNABLE path=%APPDATA%\\npm\\opencode.cmd"
     },
     "direct_visible_pty_help_excerpt": {
       "ok": true,
@@ -65,7 +65,7 @@
     }
   },
   "openCodeDirectVisiblePtyResult": {
-    "commandPath": "C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd",
+    "commandPath": "%APPDATA%\\npm\\opencode.cmd",
     "version": "1.15.10",
     "launchedVisiblePty": true,
     "readyPromptDetected": true,

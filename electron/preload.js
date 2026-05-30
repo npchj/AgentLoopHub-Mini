@@ -88,7 +88,9 @@ contextBridge.exposeInMainWorld('agentLoopHub', {
     inputContract: () => ipcRenderer.invoke('session:inputContract')
   },
   realCli: {
-    armState: () => ipcRenderer.invoke('realCli:arm:state'),
+    armState: (params) => ipcRenderer.invoke('realCli:arm:state', params),
+    arm: (params) => ipcRenderer.invoke('realCli:arm:create', params),
+    revoke: (params) => ipcRenderer.invoke('realCli:arm:revoke', params),
     contracts: () => ipcRenderer.invoke('realCli:contract:all'),
     preflightDryRun: () => ipcRenderer.invoke('realCli:preflight:dryRun')
   },

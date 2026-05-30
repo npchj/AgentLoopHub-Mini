@@ -1,8 +1,13 @@
 const { execSync } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
-const cmdPath = 'C:\\Users\\SSJYLNPCHJ\\AppData\\Roaming\\npm\\opencode.cmd';
+const npmBinDir = process.env.APPDATA
+  ? path.join(process.env.APPDATA, 'npm')
+  : path.join(os.homedir(), 'AppData', 'Roaming', 'npm');
+const cmdPath = process.env.OPENCODE_CMD || path.join(npmBinDir, 'opencode.cmd');
+const projectDir = path.resolve(__dirname, '..');
 const SENTINEL = 'ALH_W050_FIX4_OK';
 const PROMPT = 'Print exactly: ' + SENTINEL;
 
@@ -13,7 +18,7 @@ try {
     encoding: 'utf8',
     timeout: 120000,
     windowsHide: true,
-    cwd: 'C:\\AgentLoopHub Mini',
+    cwd: projectDir,
     maxBuffer: 10 * 1024 * 1024
   });
   const sentinelFound = result.includes(SENTINEL);
@@ -41,7 +46,7 @@ try {
       auditorRealCliStarted: false, supervisorRealCliStarted: false
     }
   };
-  fs.writeFileSync(path.join('workspace', 'w050_real_cli_ledger.json'), JSON.stringify(ledger, null, 2), 'utf8');
+  fs.writeFileSync(path.join(projectDir, 'workspace', 'w050_real_cli_ledger.json'), JSON.stringify(ledger, null, 2), 'utf8');
   console.log('\nLedger written.');
   process.exit(sentinelFound ? 0 : 1);
 } catch (e) {

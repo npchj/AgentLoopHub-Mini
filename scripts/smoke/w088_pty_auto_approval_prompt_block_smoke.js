@@ -62,6 +62,30 @@ const numbered = [
 check('numbered prompt chooses option 1',
   ptyManager.chooseAutoApprovalResponseForTest(numbered, 'claude') === '1\r');
 
+const highlightedClaudeCreate = [
+  'Do you want to create result.json?',
+  '❯ 1. Yes',
+  '  2. Yes, allow all edits during this session (shift+tab)',
+  '  3. No'
+].join('\n');
+const highlightedDecision = detect(highlightedClaudeCreate, 'claude');
+check('claude create-file prompt is auto approved',
+  highlightedDecision.matched && highlightedDecision.shouldRespond && !highlightedDecision.blocked,
+  JSON.stringify(highlightedDecision));
+check('highlighted claude prompt chooses enter',
+  ptyManager.chooseAutoApprovalResponseForTest(highlightedClaudeCreate, 'claude') === '\r');
+
+const degradedClaudeCreate = [
+  'Do you want t creat result.json?',
+  '❯ 1 Yes',
+  '2. Yes, allow all edits during this session',
+  '3. No'
+].join('\n');
+const degradedDecision = detect(degradedClaudeCreate, 'claude');
+check('degraded claude create prompt is auto approved',
+  degradedDecision.matched && degradedDecision.shouldRespond && !degradedDecision.blocked,
+  JSON.stringify(degradedDecision));
+
 const enterPrompt = [
   'Do you trust the files in this workspace?',
   'Press Enter to trust and continue, or Esc to cancel.'
@@ -100,7 +124,7 @@ check('structured auto approval log appended', afterSize > beforeSize, logPath);
 if (afterSize > beforeSize) {
   const lines = fs.readFileSync(logPath, 'utf8').trim().split(/\r?\n/).filter(Boolean);
   const recent = lines.slice(-3).map((line) => JSON.parse(line));
-  const responded = recent.find((entry) => entry.event === 'responded');
+  const responded = recent.find((entry) => entry.event === 'responded' && entry.role === 'builder' && entry.provider === 'opencode');
   check('structured log includes required fields',
     responded &&
     responded.role === 'builder' &&

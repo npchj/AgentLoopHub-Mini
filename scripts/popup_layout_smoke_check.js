@@ -84,9 +84,9 @@ async function checkLayout(label) {
       const r = el.getBoundingClientRect();
       return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) };
     }
-    const auditor = R(document.querySelector('[aria-label="Auditor CLI panel"]'));
-    const control = R(document.querySelector('[aria-label="Control Panel"]'));
-    const builder = R(document.querySelector('[aria-label="Builder CLI panel"]'));
+    const auditor = R(document.querySelector('[aria-label="Reviewer slot panel"]'));
+    const control = R(document.querySelector('[aria-label="Supervisor slot (optional)"]'));
+    const builder = R(document.querySelector('[aria-label="Worker slot panel"]'));
     const auditorTerm = R(document.getElementById('auditor-terminal'));
     const builderTerm = R(document.getElementById('builder-terminal'));
     const blocked = R(document.getElementById('blocked-panel'));
@@ -116,6 +116,8 @@ async function checkLayout(label) {
 
     const runBtn = document.getElementById('run-one-round');
     const runBtnVisible = runBtn ? runBtn.offsetParent !== null : false;
+    const controlBody = document.querySelector('[aria-label="Supervisor slot (optional)"] .ctrl-body');
+    const controlBodyStyle = controlBody ? window.getComputedStyle(controlBody) : null;
 
     return {
       label: '${label}',
@@ -129,7 +131,7 @@ async function checkLayout(label) {
       xtermHelpersOk: xtermHelpers.every((x) => x.inside),
       xtermViewportsOk: xtermViewports.every((x) => x.inside),
       runBtnVisible,
-      controlScrollable: control ? window.getComputedStyle(document.querySelector('[aria-label="Control Panel"]')).overflowY === 'auto' : false
+      controlScrollable: controlBodyStyle ? controlBodyStyle.overflowY === 'auto' : false
     };
   })()`);
 }
@@ -152,10 +154,10 @@ async function main() {
   // TEST A: Static layout
   let lay = await checkLayout('static');
   console.log(`[A] static: win=${lay.win.w}x${lay.win.h} auditor.r=${lay.auditor?.r} control.l=${lay.control?.l}`);
-  if (lay.auditorOverControl) throw new Error('A: Auditor overlaps Control (static).');
-  if (lay.builderOverControl) throw new Error('A: Builder overlaps Control (static).');
-  if (lay.auditorTermOut) throw new Error('A: Auditor terminal overflows panel (static).');
-  if (lay.builderTermOut) throw new Error('A: Builder terminal overflows panel (static).');
+  if (lay.auditorOverControl) throw new Error('A: Reviewer overlaps Supervisor (static).');
+  if (lay.builderOverControl) throw new Error('A: Worker overlaps Supervisor (static).');
+  if (lay.auditorTermOut) throw new Error('A: Reviewer terminal overflows panel (static).');
+  if (lay.builderTermOut) throw new Error('A: Worker terminal overflows panel (static).');
   if (!lay.xtermHelpersOk) throw new Error('A: xterm helper textarea outside terminal (static).');
   if (!lay.runBtnVisible) throw new Error('A: Run button not visible (static).');
   console.log('[A] static PASS');
@@ -188,9 +190,9 @@ async function main() {
   await wait(500);
   lay = await checkLayout('blocked');
   console.log(`[B] blocked: auditorOver=${lay.auditorOverControl} builderOver=${lay.builderOverControl} blockedInControl=${lay.blockedInControl}`);
-  if (lay.auditorOverControl) throw new Error('B: Auditor overlaps Control with BLOCKED panel open.');
-  if (lay.builderOverControl) throw new Error('B: Builder overlaps Control with BLOCKED panel open.');
-  if (!lay.blockedInControl) throw new Error('B: BLOCKED panel extends outside Control Panel.');
+  if (lay.auditorOverControl) throw new Error('B: Reviewer overlaps Supervisor with BLOCKED panel open.');
+  if (lay.builderOverControl) throw new Error('B: Worker overlaps Supervisor with BLOCKED panel open.');
+  if (!lay.blockedInControl) throw new Error('B: BLOCKED panel extends outside Supervisor panel.');
   if (!lay.xtermHelpersOk) throw new Error('B: xterm helper textarea outside terminal (blocked).');
   if (!lay.runBtnVisible) throw new Error('B: Run button not visible (blocked).');
   console.log('[B] BLOCKED panel open PASS');
@@ -207,10 +209,10 @@ async function main() {
   await wait(300);
   lay = await checkLayout('review');
   console.log(`[C] review expanded: auditorOver=${lay.auditorOverControl} builderOver=${lay.builderOverControl}`);
-  if (lay.auditorOverControl) throw new Error('C: Auditor overlaps Control with Review Panel expanded.');
-  if (lay.builderOverControl) throw new Error('C: Builder overlaps Control with Review Panel expanded.');
+  if (lay.auditorOverControl) throw new Error('C: Reviewer overlaps Supervisor with Settings expanded.');
+  if (lay.builderOverControl) throw new Error('C: Worker overlaps Supervisor with Settings expanded.');
   if (!lay.xtermViewportsOk) throw new Error('C: xterm viewport overflow (review expanded).');
-  if (!lay.controlScrollable) throw new Error('C: Control Panel not independently scrollable.');
+  if (!lay.controlScrollable) throw new Error('C: Supervisor panel not independently scrollable.');
   // Re-hide settings
   await evaluate(`document.getElementById('settings-panel').hidden = true; true`);
   console.log('[C] Review Panel expanded PASS');
@@ -231,34 +233,34 @@ async function main() {
   await wait(400);
   lay = await checkLayout('heavy-output');
   console.log(`[D] heavy output: auditorOver=${lay.auditorOverControl} builderOver=${lay.builderOverControl}`);
-  if (lay.auditorOverControl) throw new Error('D: Auditor overlaps Control with heavy terminal output.');
-  if (lay.builderOverControl) throw new Error('D: Builder overlaps Control with heavy terminal output.');
+  if (lay.auditorOverControl) throw new Error('D: Reviewer overlaps Supervisor with heavy terminal output.');
+  if (lay.builderOverControl) throw new Error('D: Worker overlaps Supervisor with heavy terminal output.');
   if (!lay.xtermHelpersOk) console.log('[D] WARN: xterm helper textarea may be affected by heavy output');
   console.log('[D] Heavy terminal output PASS');
 
-  // TEST E: Scroll Control Panel to bottom
+  // TEST E: Scroll Supervisor panel to bottom
   await evaluate(`(async () => {
-    const cp = document.querySelector('[aria-label="Control Panel"]');
+    const cp = document.querySelector('[aria-label="Supervisor slot (optional)"] .ctrl-body');
     if (cp) cp.scrollTop = cp.scrollHeight;
     await new Promise((r) => setTimeout(r, 300));
     return true;
   })()`);
   lay = await checkLayout('scrolled');
   console.log(`[E] scrolled: auditorOver=${lay.auditorOverControl} builderOver=${lay.builderOverControl}`);
-  if (lay.auditorOverControl) throw new Error('E: Auditor overlaps Control when scrolled.');
-  if (lay.builderOverControl) throw new Error('E: Builder overlaps Control when scrolled.');
-  console.log('[E] Control Panel scrolled PASS');
+  if (lay.auditorOverControl) throw new Error('E: Reviewer overlaps Supervisor when scrolled.');
+  if (lay.builderOverControl) throw new Error('E: Worker overlaps Supervisor when scrolled.');
+  console.log('[E] Supervisor panel scrolled PASS');
 
   // Scroll back to top
-  await evaluate(`document.querySelector('[aria-label="Control Panel"]').scrollTop = 0; true`);
+  await evaluate(`document.querySelector('[aria-label="Supervisor slot (optional)"] .ctrl-body').scrollTop = 0; true`);
 
   // TEST F: Narrow window (reduced checks)
   await evaluate(`window.resizeTo(1100, 720)`);
   await wait(800);
   lay = await checkLayout('narrow');
   console.log(`[F] narrow: win=${lay.win.w}x${lay.win.h} auditorOver=${lay.auditorOverControl} builderOver=${lay.builderOverControl}`);
-  if (lay.auditorOverControl) throw new Error('F: Auditor overlaps Control at narrow window.');
-  if (lay.builderOverControl) throw new Error('F: Builder overlaps Control at narrow window.');
+  if (lay.auditorOverControl) throw new Error('F: Reviewer overlaps Supervisor at narrow window.');
+  if (lay.builderOverControl) throw new Error('F: Worker overlaps Supervisor at narrow window.');
   if (!lay.xtermViewportsOk) console.log('[F] WARN: xterm viewport may be constrained at narrow width');
   console.log('[F] Narrow window PASS');
 
@@ -287,7 +289,7 @@ async function main() {
   console.log('[B] BLOCKED panel open PASS');
   console.log('[C] Review Panel expanded PASS');
   console.log('[D] Heavy terminal output PASS');
-  console.log('[E] Control Panel scrolled PASS');
+  console.log('[E] Supervisor panel scrolled PASS');
   console.log('[F] Narrow window PASS');
 }
 

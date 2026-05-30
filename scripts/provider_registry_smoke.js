@@ -36,10 +36,10 @@ for (const id of realIds) {
   if (p) {
     check(`${id} isRealLike=true`, p.isRealLike === true);
     check(`${id} isMock=false`, p.isMock === false);
-    check(`${id} gateRequired=true`, p.gateRequired === true);
-    check(`${id} allowedWhenRealCliDisabled=false`, p.allowedWhenRealCliDisabled === false);
-    check(`${id} spawnAllowed=false`, p.spawnAllowed === false);
-    check(`${id} dryRunOnly=true`, p.dryRunOnly === true);
+    check(`${id} gateRequired=false`, p.gateRequired === false);
+    check(`${id} allowedWhenRealCliDisabled=true`, p.allowedWhenRealCliDisabled === true);
+    check(`${id} spawnAllowed=true`, p.spawnAllowed === true);
+    check(`${id} dryRunOnly=false`, p.dryRunOnly === false);
   }
 }
 
@@ -48,7 +48,7 @@ check('Custom provider exists', custom !== null);
 if (custom) {
   check('Custom isCustom=true', custom.isCustom === true);
   check('Custom isRealLike=true', custom.isRealLike === true);
-  check('Custom spawnAllowed=false', custom.spawnAllowed === false);
+  check('Custom spawnAllowed=true', custom.spawnAllowed === true);
 }
 
 const validation = registry.validateRegistry();

@@ -94,7 +94,7 @@ check('当前轮次 exists', hasId(html, 'global-round-id'));
 check('当前阶段 exists', hasId(html, 'global-stage-id'));
 check('最近审计 exists', hasId(html, 'global-audit-result'));
 check('连续失败 exists', hasId(html, 'global-fail-count'));
-check('总体进度 exists', hasId(html, 'global-progress'));
+check('总体进度 exists', hasId(html, 'global-progress-label'));
 check('Progress bar exists', hasId(html, 'global-progress-bar'));
 check('Progress bar uses flex:1', css.match(/\.status-progress-bar[^}]*flex\s*:\s*1/gi) !== null);
 check('Progress fill has data-progress attr', html.indexOf('data-progress=') !== -1);

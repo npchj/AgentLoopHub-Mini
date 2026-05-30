@@ -3,6 +3,7 @@
 
 var fs = require('fs');
 var path = require('path');
+var os = require('os');
 
 var results = [];
 var errors = [];
@@ -31,16 +32,18 @@ if (paContent.indexOf("'agy'") >= 0) {
   fail('agy_in_supported_adapters', 'AGY missing from supportedAdapters');
 }
 
-// 3. Check Goose path does NOT have SSJYLNPCHJ.local (missing dot before local)
+// 3. Check Goose path does NOT collapse the home directory and .local segment.
 var capsPath = path.join(__dirname, '..', '..', 'provider_capabilities.json');
 if (fs.existsSync(capsPath)) {
   var capsContent = fs.readFileSync(capsPath, 'utf8');
   var caps = JSON.parse(capsContent);
   if (caps.goose && caps.goose.commandPath) {
     var goosePath = caps.goose.commandPath;
-    if (goosePath.indexOf('SSJYLNPCHJ.local') >= 0) {
-      fail('goose_path_invalid', 'Goose path contains SSJYLNPCHJ.local (missing dot): ' + goosePath);
-    } else if (goosePath.indexOf('SSJYLNPCHJ') >= 0 && goosePath.indexOf('.local') >= 0) {
+    var normalizedHome = path.normalize(os.homedir());
+    var normalizedGoose = path.normalize(goosePath);
+    if (normalizedGoose.indexOf(normalizedHome + '.local') === 0) {
+      fail('goose_path_invalid', 'Goose path is missing a separator before .local: ' + goosePath);
+    } else if (normalizedGoose.indexOf(path.join(normalizedHome, '.local')) === 0) {
       pass('goose_path_valid', 'Goose path has correct .local separator: ' + goosePath);
     } else {
       pass('goose_path_valid', 'Goose path: ' + goosePath);

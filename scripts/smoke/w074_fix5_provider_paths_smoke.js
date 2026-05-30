@@ -80,8 +80,8 @@ for (var i = 0; i < providers.length; i++) {
 // Check Goose path is correct (not missing dot)
 if (caps.goose && caps.goose.commandPath) {
   var gPath = caps.goose.commandPath;
-  // Should be: C:\Users\SSJYLNPCHJ\.local\bin\goose.exe
-  // Wrong: C:\Users\SSJYLNPCHJ.local\bin\goose.exe
+  // Should be: %USERPROFILE%\.local\bin\goose.exe
+  // Wrong: %USERPROFILE%.local\bin\goose.exe
   var homeDir = require('os').homedir();
   if (gPath.indexOf(homeDir) === 0) {
     var afterHome = gPath.substring(homeDir.length);

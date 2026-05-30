@@ -24,7 +24,7 @@ function writeJson(filePath, value) {
 
 const root = path.join(__dirname, '..', '..');
 const main = fs.readFileSync(path.join(root, 'electron', 'main.js'), 'utf8');
-const loopStart = main.indexOf('async function runOneShotFileMailboxLoop');
+const loopStart = main.indexOf('loopScheduler.run');
 const loopEnd = main.indexOf('// ============================================================\r\n// LEGACY: Old loop functions preserved', loopStart);
 const body = main.slice(loopStart, loopEnd > loopStart ? loopEnd : undefined);
 

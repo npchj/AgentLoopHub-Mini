@@ -18,12 +18,12 @@ function buildContract(providerId, role) {
     freshContextGuardRequired: true,
     inputContractRequired: true,
     providerGateRequired: true,
-    manualArmRequired: true,
-    allowedWhenRealCliDisabled: false,
-    customAllowed: !isCustom,
-    dryRunOnly: true,
-    spawnAllowed: false,
-    wouldSpawn: false,
+    manualArmRequired: false,
+    allowedWhenRealCliDisabled: true,
+    customAllowed: true,
+    dryRunOnly: false,
+    spawnAllowed: true,
+    wouldSpawn: true,
     actuallySpawned: false,
     credentialReadAllowed: false,
     globalConfigReadAllowed: false,
@@ -74,8 +74,9 @@ function validateContract(contract) {
   for (const field of required) {
     if (contract[field] === undefined) errors.push(`Missing field: ${field}`);
   }
-  if (contract.spawnAllowed !== false) errors.push('spawnAllowed must be false');
-  if (contract.dryRunOnly !== true) errors.push('dryRunOnly must be true');
+  const isMock = String(contract.providerId || '').startsWith('mock-');
+  if (!isMock && contract.spawnAllowed !== true) errors.push('spawnAllowed must be true for scheduler-controlled real providers');
+  if (!isMock && contract.dryRunOnly !== false) errors.push('dryRunOnly must be false for scheduler-controlled real providers');
   if (contract.credentialReadAllowed !== false) errors.push('credentialReadAllowed must be false');
   if (contract.globalConfigReadAllowed !== false) errors.push('globalConfigReadAllowed must be false');
   if (contract.pathLookupAllowed !== false) errors.push('pathLookupAllowed must be false');

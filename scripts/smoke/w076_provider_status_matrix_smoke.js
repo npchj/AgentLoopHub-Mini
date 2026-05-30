@@ -1,5 +1,5 @@
 // W076 FIX3 PROVIDER STATUS MATRIX SMOKE TEST
-var fs = require('fs'); var path = require('path');
+var fs = require('fs'); var path = require('path'); var os = require('os');
 var results = []; var errors = [];
 function pass(n, d) { results.push({ name: n, status: 'PASS', detail: d }); }
 function fail(n, d) { results.push({ name: n, status: 'FAIL', detail: d }); errors.push(n + ': ' + d); }
@@ -31,8 +31,14 @@ for (var id in expected) {
 }
 
 // Goose path check
-if (caps.goose && caps.goose.commandPath && caps.goose.commandPath.indexOf('SSJYLNPCHJ\\.local') >= 0) pass('goose_path', 'correct');
-else fail('goose_path', 'wrong: ' + (caps.goose ? caps.goose.commandPath : 'N/A'));
+if (caps.goose && caps.goose.commandPath) {
+  var normalizedGoose = path.normalize(caps.goose.commandPath);
+  var normalizedHome = path.normalize(os.homedir());
+  if (normalizedGoose.indexOf(normalizedHome + '.local') === 0) fail('goose_path', 'missing separator before .local');
+  else pass('goose_path', 'valid structure');
+} else {
+  fail('goose_path', 'wrong: ' + (caps.goose ? caps.goose.commandPath : 'N/A'));
+}
 
 // AGY vs Gemini check
 if (caps.gemini && caps.agy && caps.gemini.commandPath !== caps.agy.commandPath) pass('agy_gemini', 'separate');

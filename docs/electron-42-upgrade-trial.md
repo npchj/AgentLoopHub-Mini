@@ -3,7 +3,7 @@
 Window: AGENTLOOP-MINI-W009  
 Stage: AGENTLOOP-MINI-P6-S009  
 Stage name: CONTROLLED-ELECTRON-42-UPGRADE-TRIAL  
-Project directory: `C:\AgentLoopHub Mini`  
+Project directory: local workspace used for validation
 Trial date: 2026-05-19
 
 This stage performed a controlled Electron-only upgrade trial. It did not upgrade Electron Forge, node-pty, or xterm. It did not run `npm audit fix --force`, did not enable real Claude/Codex/OpenCode execution, did not enable Custom commands, and did not enable infinite loop behavior.

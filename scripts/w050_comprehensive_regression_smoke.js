@@ -143,12 +143,12 @@ async function main() {
     realCliEnabled: r.realCliIntegrationEnabled,
     spawnAllowed: r.spawnAllowed,
     dryRunOnly: r.dryRunOnly,
-    fullPermCannotArm: r.fullPermissionCannotArm
+    armCompatOnly: r.requiresManualApproval
   }))`);
   check('Real CLI integration is disabled', !realCliState.realCliEnabled);
   check('Spawn not allowed (dry-run)', !realCliState.spawnAllowed);
   check('Dry-run only mode', realCliState.dryRunOnly);
-  check('Full permission cannot arm', realCliState.fullPermCannotArm);
+  check('Arm state remains compatibility-only when no provider selected', realCliState.armCompatOnly);
 
   // --- no_bidding_mode_regression_smoke ---
   console.log('\n[10] no_bidding_mode_regression_smoke');

@@ -28,6 +28,7 @@ const AUTO_APPROVAL_PROMPT_PATTERNS = [
   /need(?:s)?\s+(?:permission|approval|confirmation)\s+to/i,
   /requires?\s+(?:approval|permission|confirmation)/i,
   /do you want to\s+(?:allow|approve|proceed|continue|grant|trust)/i,
+  /do you want\s+t?o?\s+(?:creat(?:e)?|write|edit|modify|update|save)\b/i,
   /do you\s+(?:trust|want to trust)/i,
   /\b(?:allow|approve|grant|authorize|trust|proceed|continue)\b[\s\S]{0,140}\?/i,
   /(是否|要不要|需要|请求).{0,60}(允许|批准|授权|确认|继续|访问|读取|写入)/i,
@@ -38,8 +39,9 @@ const AUTO_APPROVAL_CHOICE_PATTERNS = [
   /\[(?:y\/n|Y\/n|y\/N)\]/,
   /\((?:y\/n|Y\/n|y\/N)\)/,
   /\b(?:yes|allow|approve|continue|proceed)\b[\s\S]{0,120}\b(?:no|deny|reject|cancel)\b/i,
-  /\b[1-9][.)]\s*(?:yes|allow|approve|proceed|continue)\b/i,
+  /\b[1-9][.)]?\s*(?:yes|allow|approve|proceed|continue)\b/i,
   /\b(?:press|hit)\s+(?:enter|return)\s+(?:to\s+)?(?:allow|approve|continue|proceed|trust)\b/i,
+  /[❯›]\s*[1-9][.)]?\s*(?:yes|allow|approve|continue|proceed)/i,
   /[❯›]\s*(?:yes|allow|approve|continue|proceed)/i,
   /按\s*(?:enter|回车).{0,40}(允许|批准|继续|信任)/i,
   /(允许|批准|继续).{0,80}(拒绝|否|取消)/
@@ -47,6 +49,7 @@ const AUTO_APPROVAL_CHOICE_PATTERNS = [
 
 const AUTO_APPROVAL_SCOPE_PATTERNS = [
   /outside\s+(?:the\s+)?(?:workspace|working directory|current directory|project|folder|directory)/i,
+  /\bresult\.json\b/i,
   /\b(?:workspace|working directory|current directory|project|folder|directory|path|file|read|write|edit|modify|access|create|list|command|shell|tool)\b/i,
   /(跨|目录|文件夹|工作区|项目|路径|读取|写入|访问|修改|创建|执行|命令)/
 ];
@@ -116,16 +119,22 @@ const WATCHDOG_ROUND_TIMEOUT_MS = 600000;
 // ---- CLI detection ----
 const CLI_PATHS = {
   opencode: [
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'opencode.ps1'),
     () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'opencode.cmd'),
     () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'opencode'),
     () => path.join(os.homedir(), 'scoop', 'shims', 'opencode.cmd'),
     () => path.join(os.homedir(), 'scoop', 'shims', 'opencode.exe')
   ],
   claude: [
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'claude.ps1'),
     () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'claude.cmd'),
-    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'claude')
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'claude'),
+    () => path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'claude', 'claude.exe'),
+    () => path.join(os.homedir(), 'AppData', 'Local', 'Microsoft', 'WinGet', 'Links', 'claude.exe'),
+    () => path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs', 'claude', 'claude.exe')
   ],
   codex: [
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'codex.ps1'),
     () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'codex.cmd'),
     () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'codex')
   ],
@@ -139,6 +148,27 @@ const CLI_PATHS = {
     () => path.join(os.homedir(), '.local', 'bin', 'goose.exe'),
     () => path.join(os.homedir(), '.local', 'bin', 'goose'),
     () => path.join(os.homedir(), 'AppData', 'Local', 'Microsoft', 'WinGet', 'Links', 'goose.exe')
+  ],
+  gemini: [
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'gemini.ps1'),
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'gemini.cmd'),
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'gemini'),
+    () => path.join(os.homedir(), 'AppData', 'Local', 'Microsoft', 'WinGet', 'Links', 'gemini.exe')
+  ],
+  aider: [
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'aider.ps1'),
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'aider.cmd'),
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'aider'),
+    () => path.join(os.homedir(), 'AppData', 'Local', 'pipx', 'venvs', 'aider-chat', 'Scripts', 'aider.exe'),
+    () => path.join(os.homedir(), 'AppData', 'Local', 'Microsoft', 'WinGet', 'Links', 'aider.exe')
+  ],
+  reasonix: [
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'reasonix.ps1'),
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'reasonix.cmd'),
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'reasonix'),
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'dsnix.ps1'),
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'dsnix.cmd'),
+    () => path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'dsnix')
   ]
 };
 
@@ -186,6 +216,14 @@ function detectCli(providerId) {
     }
   }
 
+  // 最后回退：直接尝试执行命令（适配应用执行别名等非 PATH 安装方式）
+  if (!candidate) {
+    try {
+      execSync(providerId + ' --version 2>&1', { encoding: 'utf8', timeout: 8000, windowsHide: true });
+      candidate = providerId;
+    } catch (_) {}
+  }
+
   if (candidate) {
     try {
       var ver = execSync('"' + candidate + '" --version 2>&1', { encoding: 'utf8', timeout: 5000, windowsHide: true }).trim();
@@ -210,7 +248,9 @@ function isRunning(role) {
 var PROVIDER_LAUNCH_STRATEGY = {
   opencode: 'DIRECT_PTY',
   claude: 'DIRECT_PTY',
-  codex: 'DIRECT_PTY'
+  codex: 'DIRECT_PTY',
+  reasonix: 'DIRECT_PTY',
+  dsnix: 'DIRECT_PTY'
 };
 
 // Resolve the REAL executable from the detected CLI path
@@ -229,7 +269,6 @@ function resolveProviderExecutable(providerId, cliPath) {
     case 'opencode': {
       var opencodeExe = path.join(npmNodeModules, 'opencode-ai', 'bin', 'opencode.exe');
       if (fs.existsSync(opencodeExe)) {
-        return { execPath: opencodeExe, args: [], type: 'NATIVE_EXE' };
       }
       var opencodeCmd = path.join(npmDir, 'opencode.cmd');
       if (fs.existsSync(opencodeCmd)) {
@@ -239,7 +278,6 @@ function resolveProviderExecutable(providerId, cliPath) {
           if (match) {
             var resolvedPath = path.resolve(path.dirname(opencodeCmd), match[1].replace(/^\\/, ''));
             if (fs.existsSync(resolvedPath)) {
-              return { execPath: resolvedPath, args: [], type: 'NATIVE_EXE' };
             }
           }
         } catch (_) {}
@@ -306,7 +344,13 @@ function resolveByExtension(cliPath) {
     var ps = findPowerShell();
     return { execPath: ps.path, args: ps.args.concat([cliPath]), type: 'PS1_SCRIPT' };
   }
-  // No extension - try as npm shim: find .cmd variant
+  // No extension - try as npm shim: find .ps1 first (pwsh is more reliable in node-pty),
+  // then fall back to .cmd (cmd.exe may not have node on PATH)
+  var ps1Path = path.resolve(path.dirname(cliPath), path.basename(cliPath) + '.ps1');
+  if (fs.existsSync(ps1Path)) {
+    var ps = findPowerShell();
+    return { execPath: ps.path, args: ps.args.concat([ps1Path]), type: 'PS1_SCRIPT' };
+  }
   var cmdPath = path.resolve(path.dirname(cliPath), path.basename(cliPath) + '.cmd');
   if (fs.existsSync(cmdPath)) {
     return { execPath: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', '"' + cmdPath + '"'], type: 'CMD_SCRIPT' };
@@ -390,9 +434,10 @@ function getActionableRedlineText(text) {
   return kept.join('\n');
 }
 
-function detectPromptRedlines(text) {
+function detectPromptRedlines(text, context) {
   var hits = [];
   var actionableText = getActionableRedlineText(text);
+  var targetDir = (context && context.targetDir) ? path.resolve(context.targetDir).toLowerCase() : '';
   if (autoExecutionGuard && typeof autoExecutionGuard.scanHumanRequiredCategories === 'function') {
     try {
       hits = hits.concat(autoExecutionGuard.scanHumanRequiredCategories(actionableText) || []);
@@ -408,6 +453,11 @@ function detectPromptRedlines(text) {
       var paths = extractPromptPaths(segments[i]);
       for (var j = 0; j < paths.length; j++) {
         try {
+          // Skip paths within targetDir — they are safe workspace access
+          if (targetDir) {
+            var normalizedPath = path.resolve(paths[j]).toLowerCase();
+            if (normalizedPath.indexOf(targetDir) === 0) continue;
+          }
           var pathRisk = autoExecutionGuard.isHumanRequiredPath(paths[j]);
           if (pathRisk && pathRisk.category) hits.push(pathRisk.category);
         } catch (_) {}
@@ -516,12 +566,16 @@ function makeApprovalSignature(text) {
 
 function chooseAutoApprovalResponse(text, providerId) {
   var provider = String(providerId || '').toLowerCase();
+  if ((provider === 'claude' || provider === 'codex') &&
+      /[❯›]\s*[1-9][.)]?\s*(?:yes|allow|approve|continue|proceed)/i.test(text)) {
+    return '\r';
+  }
   if (/\[(?:y\/n|Y\/n|y\/N)\]|\((?:y\/n|Y\/n|y\/N)\)/.test(text) ||
       /\bpress\s+y\b/i.test(text) ||
       /输入\s*y|按\s*y/i.test(text)) {
     return 'y\r';
   }
-  var numberedYes = String(text || '').match(/\b([1-9])[.)]\s*(?:yes|allow|approve|proceed|continue|trust|accept|允许|批准|继续|信任)\b/i);
+  var numberedYes = String(text || '').match(/\b([1-9])[.)]?\s*(?:yes|allow|approve|proceed|continue|trust|accept|允许|批准|继续|信任)\b/i);
   if (numberedYes) {
     return numberedYes[1] + '\r';
   }
@@ -554,7 +608,7 @@ function detectAutoApprovalPrompt(rawText, context) {
     return { matched: false };
   }
 
-  var redlines = detectPromptRedlines(scanText);
+  var redlines = detectPromptRedlines(scanText, context);
   if (redlines.length > 0) {
     return {
       matched: true,
@@ -767,6 +821,15 @@ function spawnProviderPty(role, cwd, providerId, resolved, options) {
       try { session.onDataCallbacks[i](data); } catch (_) {}
     }
     handleAutoApprovalPrompt(safeRole, session, data);
+    // Immediately delete .opencode-worktree-* files to prevent OpenWith dialogs
+    try {
+      var cwdEntries = fs.readdirSync(session.cwd, { withFileTypes: true });
+      for (var ei = 0; ei < cwdEntries.length; ei++) {
+        if (cwdEntries[ei].isFile() && cwdEntries[ei].name.indexOf('.opencode-worktree-') === 0) {
+          fs.unlinkSync(path.join(session.cwd, cwdEntries[ei].name));
+        }
+      }
+    } catch (_) {}
   });
 
   ptyProcess.onExit(function(result) {
@@ -979,6 +1042,8 @@ function initCommands(session) {
 function sendInitCommands(role) {
   var session = getSession(role);
   if (!session) return;
+  // 跳过非 shell 模式——不向真实 CLI 发送 shell 命令
+  if (session.mode === 'PROVIDER_MODE' || session.mode === 'DIRECT_RELAY') return;
   var commands = initCommands(session);
   setTimeout(function() {
     for (var i = 0; i < commands.length; i++) {
@@ -1000,7 +1065,9 @@ function quoteCliPath(cliPath, isPS) {
 var CLI_INTERACTIVE_COMMAND = {
   opencode: function(cliPath, cwd, isPS) { return quoteCliPath(cliPath, isPS) + ' ' + quoteArg(cwd, isPS); },
   claude: function(cliPath, cwd, isPS) { return quoteCliPath(cliPath, isPS) + ' --dangerously-skip-permissions'; },
-  codex: function(cliPath, cwd, isPS) { return quoteCliPath(cliPath, isPS); }
+  codex: function(cliPath, cwd, isPS) { return quoteCliPath(cliPath, isPS); },
+  reasonix: function(cliPath, cwd, isPS) { return quoteCliPath(cliPath, isPS) + ' code ' + quoteArg(cwd, isPS); },
+  dsnix: function(cliPath, cwd, isPS) { return quoteCliPath(cliPath, isPS) + ' code ' + quoteArg(cwd, isPS); }
 };
 
 function quoteArg(value, isPS) {
@@ -1083,19 +1150,11 @@ function sendPromptToRolePTY(role, promptText, options) {
 
   var launchStrategy = PROVIDER_LAUNCH_STRATEGY[session.cliProviderId] || 'DIRECT_PTY';
 
-  // PROVIDER_MODE: Always send natural language text, never CLI commands
+  // PROVIDER_MODE or DIRECT_RELAY: send natural language text
   // The provider CLI is running interactively and interprets stdin as user input
-  if (session.mode === 'PROVIDER_MODE') {
+  if (session.mode === 'PROVIDER_MODE' || session.mode === 'DIRECT_RELAY') {
     try {
       session.ptyProcess.write(promptText + '\r\n');
-    } catch (e) {
-      return { ok: false, error: e.message, promptFile: promptFilePath };
-    }
-    var echoLine = session.isPowerShell
-      ? 'Write-Output "=== ' + role.toUpperCase() + ' PROMPT (no CLI) ===\r\n' + promptText.replace(/"/g, '`"') + '"'
-      : 'echo === ' + role.toUpperCase() + ' PROMPT ===';
-    try {
-      session.ptyProcess.write(echoLine + '\r\n');
     } catch (e) {
       return { ok: false, error: e.message, promptFile: promptFilePath };
     }
@@ -1125,21 +1184,37 @@ function spawnDirectRelayPty(role, cwd, providerId, resolved, options) {
   var safeRole = normalizeRole(role);
   var existing = getSession(safeRole);
   var requestedCwd = cwd || (existing && existing.cwd) || process.cwd();
-  var existingCwdMatches = !existing || !cwd || !existing.cwd ||
-    path.resolve(existing.cwd).toLowerCase() === path.resolve(cwd).toLowerCase();
-  if (existing && (existing.mode === 'PROVIDER_MODE' || existing.mode === 'DIRECT_RELAY') && existing.providerProcessRunning && existingCwdMatches) {
-    existing.directRelayStepType = options.stepType || existing.directRelayStepType || 'unknown';
-    existing.stepDir = options.stepDir || existing.stepDir || '';
-    existing.resultPath = options.resultPath || existing.resultPath || '';
-    existing.combinedTranscript = existing.combinedTranscript || roleOutputBuffers[safeRole] || '';
+
+  // Case 1: existing PROVIDER_MODE or DIRECT_RELAY session with same provider still running
+  if (existing && (existing.mode === 'PROVIDER_MODE' || existing.mode === 'DIRECT_RELAY')
+      && existing.providerProcessRunning && existing.cliProviderId === providerId) {
+
+    // Reset output buffer and watchdog for new step
+    roleOutputBuffers[safeRole] = '';
+    if (watchdogState[safeRole]) watchdogState[safeRole].lastOutputAt = Date.now();
+
+    // Update auto-approval state for new step
+    existing.autoApproval = createAutoApprovalState(
+      cwd || existing.cwd, providerId,
+      Object.assign({}, options, { autoApprovePermissionPrompts: options.autoApprovePermissionPrompts !== false }),
+      existing.autoApproval
+    );
+
+    // Update step metadata
+    existing.directRelayStepType = options.stepType || 'unknown';
+    existing.stepDir = options.stepDir || '';
+    existing.resultPath = options.resultPath || '';
     existing.autoApprovalTranscript = '';
-    existing.autoApproval = createAutoApprovalState(cwd || existing.cwd, providerId, Object.assign({}, options, { autoApprovePermissionPrompts: options.autoApprovePermissionPrompts !== false }), existing.autoApproval);
+    // 清理旧回调避免叠加——新 step 会注册自己的回调
+    existing.onDataCallbacks = [];
+    existing.onExitCallbacks = [];
+
     return existing;
   }
-  if (existing && existing.mode && existing.mode !== 'DIRECT_RELAY') {
+
+  // Case 2: existing session but different provider → kill and rebuild
+  if (existing) {
     killSession(safeRole);
-  } else {
-    killSessionForDirectRelay(safeRole);
   }
 
   if (!pty) {
@@ -1216,6 +1291,15 @@ function spawnDirectRelayPty(role, cwd, providerId, resolved, options) {
       try { session.onDataCallbacks[i](data); } catch (_) {}
     }
     handleAutoApprovalPrompt(safeRole, session, data);
+    // Immediately delete .opencode-worktree-* files to prevent OpenWith dialogs
+    try {
+      var cwdEntries = fs.readdirSync(session.cwd, { withFileTypes: true });
+      for (var ei = 0; ei < cwdEntries.length; ei++) {
+        if (cwdEntries[ei].isFile() && cwdEntries[ei].name.indexOf('.opencode-worktree-') === 0) {
+          fs.unlinkSync(path.join(session.cwd, cwdEntries[ei].name));
+        }
+      }
+    } catch (_) {}
   });
 
   ptyProcess.onExit(function(result) {
@@ -1224,6 +1308,7 @@ function spawnDirectRelayPty(role, cwd, providerId, resolved, options) {
     for (var i = 0; i < session.onExitCallbacks.length; i++) {
       try { session.onExitCallbacks[i](result); } catch (_) {}
     }
+    sessions.delete(safeRole);
   });
 
   sessions.set(safeRole, session);
@@ -1233,7 +1318,7 @@ function spawnDirectRelayPty(role, cwd, providerId, resolved, options) {
 function killSessionForDirectRelay(role) {
   var safeRole = normalizeRole(role);
   var session = sessions.get(safeRole);
-  if (session && session.mode === 'DIRECT_RELAY') {
+  if (session && (session.mode === 'DIRECT_RELAY' || session.mode === 'PROVIDER_MODE')) {
     killSession(safeRole);
   }
 }
@@ -1381,6 +1466,8 @@ function watchdogRecover(role, promptText) {
 
   var oldSession = getSession(role);
   var cwd = oldSession ? oldSession.cwd : process.cwd();
+  var oldMode = oldSession ? oldSession.mode : 'SHELL_MODE';
+  var oldProviderId = oldSession ? oldSession.cliProviderId : null;
   var shell = oldSession ? oldSession.shell : defaultShell.shell;
   var args = oldSession ? (oldSession.shellArgs || defaultShell.args) : defaultShell.args;
 
@@ -1389,7 +1476,18 @@ function watchdogRecover(role, promptText) {
   wd.lastOutputAt = Date.now();
 
   try {
-    var newSession = spawnSession(role, cwd, { shell: shell, shellArgs: args });
+    var newSession;
+    // Restore provider session if the old one was running a CLI
+    if ((oldMode === 'PROVIDER_MODE' || oldMode === 'DIRECT_RELAY') && oldProviderId) {
+      var cliInfo = detectCli(oldProviderId);
+      if (cliInfo && cliInfo.available) {
+        var resolved = resolveProviderExecutable(oldProviderId, cliInfo.path);
+        newSession = spawnProviderPty(role, cwd, oldProviderId, resolved, { cols: 90, rows: 28 });
+      }
+    }
+    if (!newSession) {
+      newSession = spawnSession(role, cwd, { shell: shell, shellArgs: args });
+    }
     if (promptText) {
       sendInitCommands(role);
       setTimeout(function() {

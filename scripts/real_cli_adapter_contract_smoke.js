@@ -12,14 +12,14 @@ for (const id of realIds) {
   const c = getContract(id, 'builder');
   check(`${id} contract exists`, c !== null);
   if (c) {
-    check(`${id} spawnAllowed=false`, c.spawnAllowed === false);
-    check(`${id} dryRunOnly=true`, c.dryRunOnly === true);
+    check(`${id} spawnAllowed=true`, c.spawnAllowed === true);
+    check(`${id} dryRunOnly=false`, c.dryRunOnly === false);
     check(`${id} credentialReadAllowed=false`, c.credentialReadAllowed === false);
     check(`${id} globalConfigReadAllowed=false`, c.globalConfigReadAllowed === false);
     check(`${id} pathLookupAllowed=false`, c.pathLookupAllowed === false);
     check(`${id} versionProbeAllowed=false`, c.versionProbeAllowed === false);
-    check(`${id} allowedWhenRealCliDisabled=false`, c.allowedWhenRealCliDisabled === false);
-    check(`${id} manualArmRequired=true`, c.manualArmRequired === true);
+    check(`${id} allowedWhenRealCliDisabled=true`, c.allowedWhenRealCliDisabled === true);
+    check(`${id} manualArmRequired=false`, c.manualArmRequired === false);
     check(`${id} sessionLifecycleRequired=true`, c.sessionLifecycleRequired === true);
     check(`${id} freshContextGuardRequired=true`, c.freshContextGuardRequired === true);
     check(`${id} inputContractRequired=true`, c.inputContractRequired === true);
@@ -28,7 +28,7 @@ for (const id of realIds) {
 }
 
 const custom = getContract('custom', 'builder');
-check('Custom customAllowed=false', custom.customAllowed === false);
+check('Custom customAllowed=true', custom.customAllowed === true);
 
 console.log(`\ncontract smoke: ${p} passed, ${f} failed`);
 if (f > 0) process.exitCode = 1; else console.log('real CLI adapter contract smoke PASS');
