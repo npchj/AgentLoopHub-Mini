@@ -1,10 +1,29 @@
 {
   "name": "agentloophub-mini",
   "version": "0.1.0",
-  "description": "Low-budget foundation scaffold for AgentLoopHub Mini.",
+  "description": "Electron desktop app for coordinating local AI CLI coding loops.",
   "author": "AgentLoopHub Mini Maintainers",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/npchj/AgentLoopHub-Mini.git"
+  },
+  "bugs": {
+    "url": "https://github.com/npchj/AgentLoopHub-Mini/issues"
+  },
+  "homepage": "https://github.com/npchj/AgentLoopHub-Mini#readme",
+  "keywords": [
+    "agent",
+    "ai",
+    "automation",
+    "claude",
+    "codex",
+    "electron",
+    "opencode",
+    "xterm"
+  ],
   "main": "electron/main.js",
-  "private": true,
+  "private": false,
   "scripts": {
     "start": "electron .",
     "package": "set npm_config_user_agent=npm/11.9.0 node/v24.14.1 win32 x64&& electron-forge package",
