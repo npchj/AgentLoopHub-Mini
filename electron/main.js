@@ -2751,6 +2751,7 @@ async function runOneRound(event, options = {}) {
       passed: targetTestResult.passed
     }
   });
+  const latestRuntimeState = stateManager.readState();
   const nextState = stateManager.updateState({
     ...statePatch,
     ...loopStatePatch({
@@ -2785,6 +2786,8 @@ async function runOneRound(event, options = {}) {
     real_cli_integration_enabled: Boolean(gateDecision.realCliStartupAllowed),
     real_cli_spawn_allowed: Boolean(gateDecision.realCliStartupAllowed),
     real_cli_dry_run_only: !Boolean(gateDecision.realCliStartupAllowed),
+    real_cli_started: gateDecision.realProviderSelected ? Boolean(latestRuntimeState.real_cli_started) : false,
+    node_pty_started: gateDecision.realProviderSelected ? Boolean(latestRuntimeState.node_pty_started) : false,
     last_gate_result: gateDecision.reason,
     gate_status: providerGate.gateStatusFromReason(gateDecision.reason),
     last_gate_checked_at: timestamp,

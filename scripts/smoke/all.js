@@ -15,6 +15,7 @@ var scripts = [
 ];
 
 var scriptDir = path.join(__dirname, '..');
+var projectRoot = path.join(scriptDir, '..');
 var passed = 0;
 var failed = 0;
 
@@ -24,7 +25,7 @@ for (var i = 0; i < scripts.length; i++) {
   console.log('\n--- Running: ' + script + ' ---');
   try {
     var result = cp.spawnSync('node', [scriptPath], {
-      cwd: scriptDir,
+      cwd: projectRoot,
       stdio: 'inherit',
       timeout: 30000
     });

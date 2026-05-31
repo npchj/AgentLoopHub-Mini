@@ -122,6 +122,8 @@ async function resetForMockRun(targetDir) {
       real_cli_integration_enabled: false,
       real_cli_manual_arm_state: 'DISARMED',
       real_cli_spawn_allowed: false,
+      real_cli_started: false,
+      node_pty_started: false,
       project_directory: targetDir,
       target_dir: targetDir,
       last_ipc_project_dir: targetDir

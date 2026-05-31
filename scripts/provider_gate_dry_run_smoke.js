@@ -6,6 +6,7 @@ const electronPath = require('electron');
 
 const port = Number(process.env.AGENTLOOP_DRY_RUN_SMOKE_PORT || 9420);
 const timeoutMs = 30000;
+const projectRoot = path.resolve(__dirname, '..');
 let requestId = 1;
 let electronProcess;
 let ws;
@@ -70,7 +71,7 @@ async function evaluate(expr) {
 
 async function main() {
   electronProcess = spawn(electronPath, [`--remote-debugging-port=${port}`, '.'], {
-    cwd: process.cwd(),
+    cwd: projectRoot,
     env: { ...process.env, ELECTRON_ENABLE_LOGGING: '1' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -139,7 +140,7 @@ async function main() {
 
   // TEST 6: Audit file written
   if (!dryRunResult.auditPath) throw new Error('auditPath not set.');
-  const auditFullPath = path.join(process.cwd(), dryRunResult.auditPath);
+  const auditFullPath = path.join(projectRoot, dryRunResult.auditPath);
   if (!fs.existsSync(auditFullPath)) throw new Error(`Audit file not found: ${auditFullPath}`);
   const auditContent = JSON.parse(fs.readFileSync(auditFullPath, 'utf8'));
   if (!auditContent.events || auditContent.events.length === 0) throw new Error('Audit file has no events.');

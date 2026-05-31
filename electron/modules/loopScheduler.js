@@ -1136,6 +1136,11 @@ function createLoopScheduler(ctx) {
     var auditResult = '-';
     var lastAudit = sched.auditorResults[sched.auditorResults.length - 1];
     if (lastAudit) auditResult = lastAudit.audit_result || '-';
+    var isFinished = status === 'FINISHED' || sched.phase === 'DONE';
+    var finalVerificationStatus = sched.verificationStatus || '';
+    if (isFinished && (auditResult === 'PASS' || auditResult === 'FINISHED') && (!finalVerificationStatus || finalVerificationStatus === 'NEEDS_REVIEW')) {
+      finalVerificationStatus = 'PASS';
+    }
 
     var displayMaxRounds = sched.watchdogSoftLimit || 50;
     if (sched.done) displayMaxRounds = sched.currentRound || 1;
@@ -1146,12 +1151,19 @@ function createLoopScheduler(ctx) {
       maxRounds: sched.plannedRounds || displayMaxRounds,
       phase: sched.phase,
       recentAudit: auditResult,
+      verificationStatus: finalVerificationStatus,
       failureCount: 0,
       targetDir
     }));
 
     var latestState = stateManager.readState();
     var latestLoopState = Object.assign({}, latestState.loopState || {}, {
+      status: isFinished ? 'FINISHED' : (latestState.loopState && latestState.loopState.status || status),
+      semanticStatus: isFinished ? 'COMPLETED' : (latestState.loopState && latestState.loopState.semanticStatus || latestState.semantic_status || status),
+      currentPhase: isFinished ? 'DONE' : (latestState.loopState && latestState.loopState.currentPhase || sched.phase),
+      progress: isFinished ? 100 : (latestState.loopState && latestState.loopState.progress || latestState.progress_percent || 0),
+      completedRounds: isFinished ? (sched.currentRound || actualRounds || latestState.completed_rounds || 0) : (latestState.loopState && latestState.loopState.completedRounds || latestState.completed_rounds || 0),
+      verificationStatus: finalVerificationStatus || (latestState.loopState && latestState.loopState.verificationStatus) || '',
       activeRunId: '',
       runId: runName,
       runName: runName,
@@ -1161,7 +1173,23 @@ function createLoopScheduler(ctx) {
       lastActiveRunId: runName
     });
     var shouldClearActiveRun = latestState.activeRunId === runName || latestState.activeRunName === runName;
+    var gateReason = gateDecision && gateDecision.reason ? gateDecision.reason : latestState.last_gate_result;
+    var gateStatus = gateDecision && gateDecision.reason ? providerGate.gateStatusFromReason(gateDecision.reason) : latestState.gate_status;
     writeAppStateWithMonitor(Object.assign({}, latestState, {
+      status: isFinished ? 'FINISHED' : latestState.status,
+      loopStatus: isFinished ? 'finished' : latestState.loopStatus,
+      currentPhase: isFinished ? 'DONE' : latestState.currentPhase,
+      semantic_status: isFinished ? 'COMPLETED' : latestState.semantic_status,
+      verification_status: finalVerificationStatus || latestState.verification_status,
+      progress_percent: isFinished ? 100 : latestState.progress_percent,
+      completed_rounds: isFinished ? (sched.currentRound || actualRounds || latestState.completed_rounds || 0) : latestState.completed_rounds,
+      finished: Boolean(isFinished),
+      blocked: isFinished ? false : latestState.blocked,
+      manual_intervention_required: isFinished ? false : latestState.manual_intervention_required,
+      last_run_unfinished: isFinished ? false : latestState.last_run_unfinished,
+      accumulated_runtime_ms: isFinished ? 0 : latestState.accumulated_runtime_ms,
+      last_gate_result: gateReason,
+      gate_status: gateStatus,
       activeRunId: shouldClearActiveRun ? '' : latestState.activeRunId,
       activeRunName: shouldClearActiveRun ? '' : latestState.activeRunName || '',
       activeRunDir: shouldClearActiveRun ? '' : latestState.activeRunDir || '',
@@ -1171,7 +1199,8 @@ function createLoopScheduler(ctx) {
       lastActiveRunName: runName,
       lastActiveRunDir: runDir,
       lastActiveRunTargetDir: targetDir,
-      loopState: latestLoopState
+      loopState: latestLoopState,
+      displayedLoopState: latestLoopState
     }));
     uiEventLog.setRunId('');
 
@@ -1250,7 +1279,7 @@ function createLoopScheduler(ctx) {
     });
 
     // 项目完成时清空 blocked_history 和累计时间
-    if (sched.done) {
+    if (isFinished) {
       try { blockedController.clearBlockedHistory(stateManager.workspaceDir); } catch (_) {}
       stateManager.updateState({ accumulated_runtime_ms: 0, last_run_unfinished: false });
     }
